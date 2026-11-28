@@ -7,6 +7,10 @@
       obsMode: 'OBS / Clean View',
       libraryTitle: 'Scenes',
       searchPlaceholder: 'Filter scenes or categories...',
+      catAll: 'All',
+      catPinned: '★ Pinned',
+      emptyScenes: 'No matching scenes.',
+      pinTip: 'Pin to top',
       libraryFooter: 'Add modules to <code>scenes/</code> and register them in <code>engine/manifest.js</code>.',
       bgChecker: 'Alpha Grid',
       bgDark: 'Dark',
@@ -57,6 +61,10 @@
       obsMode: '纯净全屏 / OBS',
       libraryTitle: '场景素材库',
       searchPlaceholder: '搜索场景名称或分类...',
+      catAll: '全部',
+      catPinned: '★ 置顶',
+      emptyScenes: '未找到匹配的场景。',
+      pinTip: '置顶常用素材',
       libraryFooter: '在 <code>scenes/</code> 添加模块并在 <code>engine/manifest.js</code> 注册即可载入。',
       bgChecker: '透明棋盘格',
       bgDark: '深色',
@@ -322,6 +330,8 @@
   const registry = [];
   const state = {
     activeId: null,
+    activeCategory: '__all__',
+    pinnedIds: new Set(),
     params: {},
     bgMode: 'checker',
     resPresetId: 'default',
@@ -377,6 +387,28 @@
     return registry.find(o => o.meta.id === state.activeId) || null;
   }
 
+  function loadPinnedIds() {
+    try {
+      const raw = localStorage.getItem('snoakari-cms:pins');
+      if (raw) return new Set(JSON.parse(raw));
+    } catch (_) {}
+    return new Set();
+  }
+
+  function savePinnedIds() {
+    try {
+      localStorage.setItem('snoakari-cms:pins', JSON.stringify([...state.pinnedIds]));
+    } catch (_) {}
+  }
+
+  function togglePin(id) {
+    if (state.pinnedIds.has(id)) state.pinnedIds.delete(id);
+    else state.pinnedIds.add(id);
+    savePinnedIds();
+    renderCategoryBar();
+    renderSceneList(els.sceneSearch.value);
+  }
+
   function storageKey(id) {
     return `snoakari-cms:params:${id}`;
   }
@@ -415,6 +447,8 @@
       langSwitch: document.getElementById('langSwitch'),
       sceneCount: document.getElementById('sceneCount'),
       sceneSearch: document.getElementById('sceneSearch'),
+      sceneSearchClear: document.getElementById('sceneSearchClear'),
+      categoryBar: document.getElementById('categoryBar'),
       sceneList: document.getElementById('sceneList'),
       libraryFooter: document.getElementById('libraryFooter'),
       bgSwitcher: document.getElementById('bgSwitcher'),
@@ -528,6 +562,7 @@
     updateExportButtonLabel();
     updatePlayPauseBtn();
     updateLoopBtn();
+    renderCategoryBar();
     renderSceneList(els.sceneSearch.value);
 
     const active = getActiveScene();
@@ -545,35 +580,119 @@
       .replace(/"/g, '&quot;');
   }
 
+  function getSceneCategoryKey(o) {
+    const raw = o.meta.category;
+    if (raw && typeof raw === 'object') return raw.en || raw.zh || 'Scene';
+    return String(raw || 'Scene');
+  }
+
+  function renderCategoryBar() {
+    if (!els.categoryBar) return;
+    const catMap = new Map();
+    for (const o of registry) {
+      const key = getSceneCategoryKey(o);
+      if (!catMap.has(key)) catMap.set(key, tLabel(o.meta.category) || key);
+    }
+
+    const pills = [{ key: '__all__', label: tr('catAll') }];
+    if (state.pinnedIds.size > 0) {
+      pills.push({ key: '__pinned__', label: `${tr('catPinned')} (${state.pinnedIds.size})` });
+    } else if (state.activeCategory === '__pinned__') {
+      state.activeCategory = '__all__';
+    }
+    for (const [key, label] of catMap.entries()) {
+      pills.push({ key, label });
+    }
+
+    els.categoryBar.innerHTML = '';
+    for (const p of pills) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'cat-pill' + (state.activeCategory === p.key ? ' active' : '');
+      b.textContent = p.label;
+      b.addEventListener('click', () => {
+        state.activeCategory = p.key;
+        renderCategoryBar();
+        renderSceneList(els.sceneSearch.value);
+      });
+      els.categoryBar.appendChild(b);
+    }
+  }
+
   function renderSceneList(filterText = '') {
     const q = filterText.trim().toLowerCase();
-    const filtered = registry.filter(o => {
-      if (!q) return true;
-      return (
-        tLabel(o.meta.name).toLowerCase().includes(q) ||
-        tLabel(o.meta.category).toLowerCase().includes(q) ||
-        (o.meta.id || '').toLowerCase().includes(q)
-      );
-    });
+    const filtered = registry
+      .filter(o => {
+        if (state.activeCategory === '__pinned__' && !state.pinnedIds.has(o.meta.id)) return false;
+        if (state.activeCategory !== '__all__' && state.activeCategory !== '__pinned__' && getSceneCategoryKey(o) !== state.activeCategory) {
+          return false;
+        }
+        if (!q) return true;
+        return (
+          tLabel(o.meta.name).toLowerCase().includes(q) ||
+          tLabel(o.meta.category).toLowerCase().includes(q) ||
+          tLabel(o.meta.description).toLowerCase().includes(q) ||
+          (o.meta.id || '').toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const pa = state.pinnedIds.has(a.meta.id) ? 1 : 0;
+        const pb = state.pinnedIds.has(b.meta.id) ? 1 : 0;
+        return pb - pa;
+      });
 
-    els.sceneCount.textContent = String(registry.length);
+    els.sceneCount.textContent =
+      filtered.length === registry.length ? String(registry.length) : `${filtered.length}/${registry.length}`;
     els.sceneList.innerHTML = '';
 
+    if (!filtered.length) {
+      els.sceneList.innerHTML = `<div class="scene-empty">${escapeHtml(tr('emptyScenes'))}</div>`;
+      return;
+    }
+
     for (const o of filtered) {
-      const btn = document.createElement('button');
-      btn.className = 'scene-item' + (o.meta.id === state.activeId ? ' active' : '');
+      const item = document.createElement('div');
+      item.className = 'scene-item' + (o.meta.id === state.activeId ? ' active' : '');
+      item.setAttribute('role', 'button');
+      item.tabIndex = 0;
+
       const name = tLabel(o.meta.name) || o.meta.id;
       const cat = tLabel(o.meta.category) || 'Scene';
       const desc = tLabel(o.meta.description);
-      btn.innerHTML = `
+      const isPinned = state.pinnedIds.has(o.meta.id);
+      const durText = `${(o.meta.defaultDuration || 5).toFixed(1)}s`;
+      const hasLoop = Boolean(o.meta.defaultLoop);
+      const hasAudio = typeof o.scheduleAudio === 'function';
+
+      if (desc) item.title = desc;
+
+      item.innerHTML = `
         <div class="scene-item-top">
           <span class="scene-item-name">${escapeHtml(name)}</span>
+          <button type="button" class="scene-pin-btn${isPinned ? ' pinned' : ''}" title="${escapeHtml(tr('pinTip'))}">${isPinned ? '★' : '☆'}</button>
+        </div>
+        <div class="scene-item-meta">
           <span class="scene-item-cat">${escapeHtml(cat)}</span>
+          <span class="scene-item-badge">${durText}</span>
+          ${hasLoop ? '<span class="scene-item-badge" title="Loop">🔁</span>' : ''}
+          ${hasAudio ? '<span class="scene-item-badge" title="Audio">🔊</span>' : ''}
         </div>
         ${desc ? `<div class="scene-item-desc">${escapeHtml(desc)}</div>` : ''}
       `;
-      btn.addEventListener('click', () => selectScene(o.meta.id));
-      els.sceneList.appendChild(btn);
+
+      item.querySelector('.scene-pin-btn').addEventListener('click', e => {
+        e.stopPropagation();
+        togglePin(o.meta.id);
+      });
+      item.addEventListener('click', () => selectScene(o.meta.id));
+      item.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          selectScene(o.meta.id);
+        }
+      });
+
+      els.sceneList.appendChild(item);
     }
   }
 
@@ -1673,7 +1792,17 @@
       window.addEventListener('resize', fitCanvasWrapper);
     }
 
-    els.sceneSearch.addEventListener('input', e => renderSceneList(e.target.value));
+    els.sceneSearch.addEventListener('input', e => {
+      els.sceneSearchClear.classList.toggle('hidden', !e.target.value);
+      renderSceneList(e.target.value);
+    });
+
+    els.sceneSearchClear.addEventListener('click', () => {
+      els.sceneSearch.value = '';
+      els.sceneSearchClear.classList.add('hidden');
+      renderSceneList('');
+      els.sceneSearch.focus();
+    });
 
     els.bgSwitcher.addEventListener('click', e => {
       const chip = e.target.closest('.chip');
@@ -1803,11 +1932,13 @@
     },
 
     async boot() {
+      state.pinnedIds = loadPinnedIds();
       cacheElements();
       bindEvents();
       applyLanguage();
       const manifest = Array.isArray(window.CANVAS_MOTION_MANIFEST) ? window.CANVAS_MOTION_MANIFEST : [];
       await loadScriptsSequentially(manifest);
+      renderCategoryBar();
       renderSceneList();
       if (registry.length > 0) {
         selectScene(registry[0].meta.id, false);

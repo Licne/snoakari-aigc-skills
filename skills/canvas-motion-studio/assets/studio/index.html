@@ -68,7 +68,11 @@
         <span class="count-pill" id="sceneCount">0</span>
       </div>
       <div class="library-search">
-        <input type="text" id="sceneSearch" data-i18n-placeholder="searchPlaceholder" placeholder="Filter scenes or categories..." />
+        <div class="search-input-wrap">
+          <input type="text" id="sceneSearch" data-i18n-placeholder="searchPlaceholder" placeholder="Filter scenes or categories..." />
+          <button class="search-clear hidden" id="sceneSearchClear" type="button" aria-label="Clear">×</button>
+        </div>
+        <div class="category-bar" id="categoryBar"></div>
       </div>
       <div class="scene-list" id="sceneList"></div>
       <div class="library-footer" id="libraryFooter"></div>
