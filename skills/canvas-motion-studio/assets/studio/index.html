@@ -124,52 +124,84 @@
     <aside class="inspector-panel">
       <div class="panel-header">
         <span data-i18n="inspectorTitle">Inspector</span>
-        <button class="btn-link" id="btnResetParams" data-i18n="resetDefaults">Reset</button>
+        <div class="inspector-header-actions">
+          <button class="btn-link" id="btnExportPresets" data-i18n="exportPresets" title="Export presets as JSON">Export</button>
+          <button class="btn-link" id="btnImportPresets" data-i18n="importPresets" title="Import presets from JSON">Import</button>
+          <button class="btn-link" id="btnResetParams" data-i18n="resetDefaults">Reset</button>
+          <input type="file" id="presetFileInput" accept=".json,application/json" style="display:none" />
+        </div>
+      </div>
+
+      <div class="preset-bar">
+        <select id="presetSelect" class="preset-select" aria-label="Presets"></select>
+        <button class="btn btn-sm" id="btnSavePreset" data-i18n="savePreset" title="Save current settings as a named preset">Save</button>
+        <button class="btn btn-sm btn-icon" id="btnDeletePreset" title="Delete selected preset" disabled>✕</button>
       </div>
 
       <div class="inspector-body" id="inspectorForm"></div>
 
-      <div class="export-section">
-        <div class="section-subtitle" data-i18n="exportTitle">Audio &amp; Export</div>
+      <div class="export-section" id="exportSection">
+        <div class="export-header">
+          <span class="section-subtitle" data-i18n="exportTitle">Export</span>
+          <button class="btn-link export-toggle" id="btnToggleExportMore" type="button" aria-expanded="false">
+            <span data-i18n="exportMore">Options</span>
+            <span class="toggle-caret">▾</span>
+          </button>
+        </div>
 
-        <div class="audio-controls" id="audioControls">
-          <label class="checkbox-row">
-            <input type="checkbox" id="sfxEnabled" checked />
-            <span data-i18n="enableAudio">Enable Procedural Audio</span>
-          </label>
-          <div class="vol-row">
-            <span data-i18n="volume">Volume</span>
-            <input type="range" id="sfxVolume" min="0" max="1" step="0.05" value="0.8" />
-            <span id="sfxVolReadout">80%</span>
+        <button class="btn btn-primary" id="btnExportVideo">Export Video · Alpha (.webm)</button>
+
+        <div class="export-more collapsed" id="exportMore">
+          <div class="audio-controls" id="audioControls">
+            <label class="checkbox-row">
+              <input type="checkbox" id="sfxEnabled" checked />
+              <span data-i18n="enableAudio">Enable Procedural Audio</span>
+            </label>
+            <div class="vol-row">
+              <span data-i18n="volume">Volume</span>
+              <input type="range" id="sfxVolume" min="0" max="1" step="0.05" value="0.8" />
+              <span id="sfxVolReadout">80%</span>
+            </div>
           </div>
-        </div>
 
-        <div class="export-codec-row">
-          <label for="codecSelect" data-i18n="codecLabel">WebM Codec</label>
-          <select id="codecSelect" class="codec-select">
-            <option value="vp8" data-i18n="codecVp8">VP8 · Smooth 60fps</option>
-            <option value="vp9" data-i18n="codecVp9">VP9 · High Quality</option>
-          </select>
-        </div>
+          <div class="export-codec-row">
+            <label for="codecSelect" data-i18n="codecLabel">WebM Codec</label>
+            <select id="codecSelect" class="codec-select">
+              <option value="vp8" data-i18n="codecVp8">VP8 · Smooth 60fps</option>
+              <option value="vp9" data-i18n="codecVp9">VP9 · High Quality</option>
+            </select>
+          </div>
 
-        <div class="export-buttons">
-          <button class="btn btn-primary" id="btnExportVideo">Export Video · Alpha (.webm)</button>
           <div class="export-row">
-            <button class="btn btn-sm" id="btnExportPngSeq" data-i18n="exportPngSeq">PNG Sequence (.zip)</button>
+            <button class="btn btn-sm" id="btnExportPngSeq" data-i18n="exportPngSeq">60fps PNG Seq (.zip)</button>
             <button class="btn btn-sm" id="btnExportWav" data-i18n="exportWav">Audio Only (.wav)</button>
           </div>
-        </div>
 
-        <details class="ffmpeg-tip">
-          <summary data-i18n="ffmpegSummary">FFmpeg ProRes 4444 Alpha Commands</summary>
-          <code>ffmpeg -c:v libvpx-vp9 -i scene.webm -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le -c:a pcm_s16le scene.mov</code>
-          <code>ffmpeg -framerate 60 -i frame_%05d.png -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le scene_60fps.mov</code>
-        </details>
+          <details class="ffmpeg-tip">
+            <summary data-i18n="ffmpegSummary">FFmpeg ProRes 4444 Alpha Commands</summary>
+            <code>ffmpeg -c:v libvpx-vp9 -i scene.webm -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le -c:a pcm_s16le scene.mov</code>
+            <code>ffmpeg -framerate 60 -i frame_%05d.png -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le scene_60fps.mov</code>
+          </details>
+        </div>
       </div>
     </aside>
   </main>
 
   <div class="obs-toast" id="obsToast"></div>
+  <div class="studio-toast" id="studioToast" role="status" aria-live="polite"></div>
+
+  <!-- Styled Preset Save Modal -->
+  <div class="modal-backdrop hidden" id="presetModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-title" data-i18n="savePresetTitle">Save Preset</div>
+      <div class="modal-desc" data-i18n="savePresetDesc">Save current parameters, duration, background, and aspect ratio.</div>
+      <input type="text" id="presetNameInput" maxlength="40" autocomplete="off" />
+      <div class="modal-actions">
+        <button type="button" class="btn btn-sm" id="btnPresetCancel" data-i18n="cancel">Cancel</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnPresetConfirm" data-i18n="confirmSave">Save</button>
+      </div>
+    </div>
+  </div>
 
   <script src="engine/studio.js"></script>
   <script src="engine/manifest.js"></script>

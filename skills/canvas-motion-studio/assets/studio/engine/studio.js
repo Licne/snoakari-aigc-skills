@@ -26,8 +26,24 @@
       duration: 'Duration',
       inspectorTitle: 'Inspector',
       resetDefaults: 'Reset',
+      exportPresets: 'Export',
+      importPresets: 'Import',
+      savePreset: 'Save',
+      savePresetTitle: 'Save Preset',
+      savePresetDesc: 'Save current parameters, duration, background, and aspect ratio.',
+      presetNamePlaceholder: 'e.g. Vertical Gold Edition',
+      cancel: 'Cancel',
+      confirmSave: 'Save',
+      presetSaved: name => `Saved preset "${name}".`,
+      presetDeleted: name => `Deleted preset "${name}".`,
+      presetPlaceholder: count => (count ? `Presets (${count})...` : 'No saved presets'),
+      presetImportOk: n => `Imported ${n} preset(s).`,
+      presetImportMissing: (n, names) => `Imported ${n} preset(s). Uninstalled scene(s): ${names} (saved for later).`,
+      presetImportErr: 'Invalid preset JSON file.',
       noParams: 'This scene has no editable parameters.',
-      exportTitle: 'Audio & Export',
+      exportTitle: 'Export',
+      exportMore: 'More Options',
+      exportLess: 'Less',
       enableAudio: 'Enable Procedural Audio',
       volume: 'Volume',
       codecLabel: 'WebM Codec',
@@ -79,9 +95,25 @@
       loopOff: '🔁 循环: 关',
       duration: '时长',
       inspectorTitle: '参数配置',
-      resetDefaults: '恢复默认',
+      resetDefaults: '重置',
+      exportPresets: '导出',
+      importPresets: '导入',
+      savePreset: '存预设',
+      savePresetTitle: '保存命名预设',
+      savePresetDesc: '将保存当前参数、时长、循环状态、画布底色与画幅设置。',
+      presetNamePlaceholder: '例如：高分金版 / 竖屏版',
+      cancel: '取消',
+      confirmSave: '保存',
+      presetSaved: name => `已保存预设「${name}」`,
+      presetDeleted: name => `已删除预设「${name}」`,
+      presetPlaceholder: count => (count ? `已存预设 (${count})...` : '暂无已存预设'),
+      presetImportOk: n => `已成功导入 ${n} 条预设。`,
+      presetImportMissing: (n, names) => `已导入 ${n} 条预设（其中含未安装场景：${names}，后续放入对应脚本后自动可用）。`,
+      presetImportErr: '预设 JSON 文件格式无效。',
       noParams: '此场景无自定义参数。',
-      exportTitle: '音频与导出',
+      exportTitle: '导出素材',
+      exportMore: '更多设置',
+      exportLess: '收起',
       enableAudio: '启用程序化音效',
       volume: '音量',
       codecLabel: 'WebM 编码',
@@ -413,22 +445,92 @@
     return `snoakari-cms:params:${id}`;
   }
 
-  function loadSavedParams(scene) {
+  function sceneStateKey(id) {
+    return `snoakari-cms:state:${id}`;
+  }
+
+  function loadGlobalPrefs() {
+    try {
+      const raw = localStorage.getItem('snoakari-cms:prefs');
+      return raw ? JSON.parse(raw) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveGlobalPrefs() {
+    try {
+      localStorage.setItem(
+        'snoakari-cms:prefs',
+        JSON.stringify({
+          bgMode: state.bgMode,
+          resPresetId: state.resPresetId,
+          customW: state.customW,
+          customH: state.customH,
+          sfxEnabled: state.sfxEnabled,
+          sfxVolume: state.sfxVolume,
+          codec: (els.codecSelect && els.codecSelect.value) || 'vp8',
+          lastSceneId: state.activeId
+        })
+      );
+    } catch (_) {}
+  }
+
+  function loadSceneMemory(scene) {
     const defaults = {};
     for (const field of scene.schema || []) {
       defaults[field.key] = field.default;
     }
+    let duration = scene.meta.defaultDuration || 5.0;
+    let loop = Boolean(scene.meta.defaultLoop);
+    let params = { ...defaults };
+
     try {
-      const raw = localStorage.getItem(storageKey(scene.meta.id));
-      if (raw) return { ...defaults, ...JSON.parse(raw) };
+      const rawState = localStorage.getItem(sceneStateKey(scene.meta.id));
+      if (rawState) {
+        const parsed = JSON.parse(rawState);
+        if (parsed.params && typeof parsed.params === 'object') params = { ...defaults, ...parsed.params };
+        if (typeof parsed.duration === 'number' && Number.isFinite(parsed.duration)) {
+          duration = clamp(parsed.duration, scene.meta.minDuration || 0.5, scene.meta.maxDuration || 120);
+        }
+        if (typeof parsed.loop === 'boolean') loop = parsed.loop;
+        return { params, duration, loop };
+      }
+      const legacy = localStorage.getItem(storageKey(scene.meta.id));
+      if (legacy) params = { ...defaults, ...JSON.parse(legacy) };
     } catch (_) {}
-    return defaults;
+    return { params, duration, loop };
   }
 
   function saveParams(scene) {
+    if (!scene) return;
     try {
-      localStorage.setItem(storageKey(scene.meta.id), JSON.stringify(state.params));
+      localStorage.setItem(
+        sceneStateKey(scene.meta.id),
+        JSON.stringify({ params: state.params, duration: state.duration, loop: state.loop })
+      );
     } catch (_) {}
+  }
+
+  function loadAllPresets() {
+    try {
+      const raw = localStorage.getItem('snoakari-cms:presets');
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveAllPresets(all) {
+    try {
+      localStorage.setItem('snoakari-cms:presets', JSON.stringify(all));
+    } catch (_) {}
+  }
+
+  function getScenePresets(sceneId) {
+    const all = loadAllPresets();
+    return Array.isArray(all[sceneId]) ? all[sceneId] : [];
   }
 
   // =========================================================================
@@ -465,7 +567,15 @@
       timelineSlider: document.getElementById('timelineSlider'),
       durationInput: document.getElementById('durationInput'),
       inspectorForm: document.getElementById('inspectorForm'),
+      presetSelect: document.getElementById('presetSelect'),
+      btnSavePreset: document.getElementById('btnSavePreset'),
+      btnDeletePreset: document.getElementById('btnDeletePreset'),
+      btnExportPresets: document.getElementById('btnExportPresets'),
+      btnImportPresets: document.getElementById('btnImportPresets'),
+      presetFileInput: document.getElementById('presetFileInput'),
       btnResetParams: document.getElementById('btnResetParams'),
+      btnToggleExportMore: document.getElementById('btnToggleExportMore'),
+      exportMore: document.getElementById('exportMore'),
       audioControls: document.getElementById('audioControls'),
       sfxEnabled: document.getElementById('sfxEnabled'),
       sfxVolume: document.getElementById('sfxVolume'),
@@ -475,7 +585,12 @@
       btnExportPngSeq: document.getElementById('btnExportPngSeq'),
       btnExportWav: document.getElementById('btnExportWav'),
       btnObsMode: document.getElementById('btnObsMode'),
-      obsToast: document.getElementById('obsToast')
+      obsToast: document.getElementById('obsToast'),
+      studioToast: document.getElementById('studioToast'),
+      presetModal: document.getElementById('presetModal'),
+      presetNameInput: document.getElementById('presetNameInput'),
+      btnPresetCancel: document.getElementById('btnPresetCancel'),
+      btnPresetConfirm: document.getElementById('btnPresetConfirm')
     };
     ctx = els.canvas.getContext('2d', { alpha: true });
   }
@@ -489,6 +604,7 @@
       if (p.id === state.resPresetId) opt.selected = true;
       els.resPreset.appendChild(opt);
     }
+    syncCustomSelect(els.resPreset);
   }
 
   function fitCanvasWrapper() {
@@ -539,6 +655,7 @@
     els.canvas.height = h;
     els.canvasWrapper.style.aspectRatio = `${w} / ${h}`;
     els.resolutionBadge.textContent = locked ? `${w} × ${h} · ${tr('resLocked')}` : `${w} × ${h} · 60fps`;
+    syncCustomSelect(els.resPreset);
     fitCanvasWrapper();
     if (!state.playing) renderCurrentFrame();
   }
@@ -556,6 +673,9 @@
     });
     els.libraryFooter.innerHTML = tr('libraryFooter');
     els.obsToast.textContent = tr('obsToast');
+    if (els.presetNameInput) els.presetNameInput.placeholder = tr('presetNamePlaceholder');
+    updateExportToggleLabel();
+    syncCustomSelect(els.codecSelect);
 
     populateResPresets();
     applyResolution();
@@ -568,6 +688,7 @@
     const active = getActiveScene();
     if (active) {
       els.activeSceneTitle.textContent = tLabel(active.meta.name) || active.meta.id;
+      renderPresetDropdown(active);
       buildInspector(active);
     }
   }
@@ -826,6 +947,7 @@
             if (!state.playing) renderCurrentFrame();
           });
           wrap.appendChild(sel);
+          enhanceSelect(sel);
         } else if (field.type === 'color') {
           const row = document.createElement('div');
           row.className = 'color-row';
@@ -856,15 +978,257 @@
     }
   }
 
+  // =========================================================================
+  // Custom Styled Dark Dropdown (replaces OS native <select> popup)
+  // =========================================================================
+  let openCustomSelect = null;
+  let sharedSelectMenu = null;
+
+  function ensureSharedSelectMenu() {
+    if (!sharedSelectMenu) {
+      sharedSelectMenu = document.createElement('div');
+      sharedSelectMenu.className = 'ui-select-menu';
+      sharedSelectMenu.setAttribute('role', 'listbox');
+      document.body.appendChild(sharedSelectMenu);
+    }
+    return sharedSelectMenu;
+  }
+
+  function closeAllCustomSelects() {
+    if (openCustomSelect) {
+      openCustomSelect.wrap.classList.remove('is-open');
+      openCustomSelect = null;
+    }
+    if (sharedSelectMenu) sharedSelectMenu.classList.remove('open');
+  }
+
+  function syncCustomSelect(sel) {
+    if (!sel || !sel._uiSelect) return;
+    const { trigger, labelEl } = sel._uiSelect;
+    const selectedOpt = sel.options[sel.selectedIndex];
+    labelEl.textContent = selectedOpt ? selectedOpt.textContent : '';
+    trigger.disabled = Boolean(sel.disabled);
+  }
+
+  function enhanceSelect(sel, { compact = false, inline = false } = {}) {
+    if (!sel) return;
+    if (sel._uiSelect) {
+      syncCustomSelect(sel);
+      return;
+    }
+
+    sel.classList.add('is-enhanced');
+    const wrap = document.createElement('div');
+    wrap.className = 'ui-select' + (compact ? ' ui-select-compact' : '') + (inline ? ' ui-select-inline' : '');
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'ui-select-trigger';
+
+    const labelEl = document.createElement('span');
+    labelEl.className = 'ui-select-label';
+
+    const caret = document.createElement('span');
+    caret.className = 'ui-select-caret';
+    caret.textContent = '▾';
+
+    trigger.append(labelEl, caret);
+    wrap.appendChild(trigger);
+    sel.parentNode.insertBefore(wrap, sel.nextSibling);
+
+    const api = { wrap, trigger, labelEl };
+    sel._uiSelect = api;
+    syncCustomSelect(sel);
+
+    trigger.addEventListener('click', e => {
+      e.stopPropagation();
+      if (sel.disabled) return;
+      if (openCustomSelect && openCustomSelect.sel === sel) {
+        closeAllCustomSelects();
+        return;
+      }
+      closeAllCustomSelects();
+
+      const menu = ensureSharedSelectMenu();
+      menu.innerHTML = '';
+      for (let i = 0; i < sel.options.length; i++) {
+        const opt = sel.options[i];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ui-select-option' + (i === sel.selectedIndex ? ' selected' : '');
+        btn.innerHTML = `<span>${escapeHtml(opt.textContent)}</span><span class="ui-select-check">✓</span>`;
+        btn.addEventListener('click', ev => {
+          ev.stopPropagation();
+          sel.value = opt.value;
+          syncCustomSelect(sel);
+          closeAllCustomSelects();
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        menu.appendChild(btn);
+      }
+
+      const rect = trigger.getBoundingClientRect();
+      menu.style.minWidth = `${Math.max(150, Math.round(rect.width))}px`;
+      menu.style.left = `${Math.min(window.innerWidth - Math.max(160, rect.width) - 8, Math.max(8, rect.left))}px`;
+      menu.classList.add('open');
+
+      const menuH = menu.offsetHeight || 180;
+      const spaceBelow = window.innerHeight - rect.bottom - 10;
+      if (spaceBelow < menuH && rect.top > menuH + 10) {
+        menu.style.top = `${Math.max(8, rect.top - menuH - 4)}px`;
+      } else {
+        menu.style.top = `${rect.bottom + 4}px`;
+      }
+
+      wrap.classList.add('is-open');
+      openCustomSelect = { sel, wrap };
+    });
+  }
+
+  let studioToastTimer = null;
+  function showToast(msg, isError = false) {
+    if (!els.studioToast) return;
+    els.studioToast.textContent = msg;
+    els.studioToast.classList.toggle('is-error', Boolean(isError));
+    els.studioToast.classList.add('show');
+    clearTimeout(studioToastTimer);
+    studioToastTimer = setTimeout(() => els.studioToast.classList.remove('show'), 2600);
+  }
+
+  function setExportMoreOpen(open) {
+    if (!els.exportMore || !els.btnToggleExportMore) return;
+    els.exportMore.classList.toggle('collapsed', !open);
+    els.btnToggleExportMore.setAttribute('aria-expanded', open ? 'true' : 'false');
+    updateExportToggleLabel();
+    try { localStorage.setItem('snoakari-cms:exportOpen', open ? '1' : '0'); } catch (_) {}
+  }
+
+  function updateExportToggleLabel() {
+    if (!els.btnToggleExportMore) return;
+    const isOpen = els.btnToggleExportMore.getAttribute('aria-expanded') === 'true';
+    const span = els.btnToggleExportMore.querySelector('[data-i18n]');
+    if (span) span.textContent = isOpen ? tr('exportLess') : tr('exportMore');
+  }
+
+  function openPresetModal(initialName = '') {
+    if (!els.presetModal || !els.presetNameInput) return;
+    els.presetNameInput.value = initialName;
+    els.presetModal.classList.remove('hidden');
+    requestAnimationFrame(() => {
+      els.presetNameInput.focus();
+      els.presetNameInput.select();
+    });
+  }
+
+  function closePresetModal() {
+    if (!els.presetModal) return;
+    els.presetModal.classList.add('hidden');
+  }
+
+  function confirmSavePreset() {
+    const scene = getActiveScene();
+    if (!scene) return closePresetModal();
+    const rawName = (els.presetNameInput.value || '').trim();
+    if (!rawName) {
+      els.presetNameInput.focus();
+      return;
+    }
+    const name = rawName.slice(0, 40);
+    const all = loadAllPresets();
+    const list = Array.isArray(all[scene.meta.id]) ? all[scene.meta.id] : [];
+    const entry = {
+      name,
+      params: { ...state.params },
+      duration: state.duration,
+      loop: state.loop,
+      bgMode: state.bgMode,
+      resPresetId: state.resPresetId,
+      customW: state.customW,
+      customH: state.customH
+    };
+    const idx = list.findIndex(p => p.name === name);
+    if (idx >= 0) list[idx] = entry;
+    else list.push(entry);
+    all[scene.meta.id] = list;
+    saveAllPresets(all);
+    renderPresetDropdown(scene, name);
+    closePresetModal();
+    showToast(tr('presetSaved')(name));
+  }
+
+  function renderPresetDropdown(scene, selectedName = '') {
+    if (!els.presetSelect || !scene) return;
+    const list = getScenePresets(scene.meta.id);
+    els.presetSelect.innerHTML = '';
+
+    const ph = document.createElement('option');
+    ph.value = '';
+    ph.textContent = tr('presetPlaceholder')(list.length);
+    els.presetSelect.appendChild(ph);
+
+    for (const p of list) {
+      const opt = document.createElement('option');
+      opt.value = p.name;
+      opt.textContent = p.name;
+      if (p.name === selectedName) opt.selected = true;
+      els.presetSelect.appendChild(opt);
+    }
+    els.btnDeletePreset.disabled = !els.presetSelect.value;
+    syncCustomSelect(els.presetSelect);
+  }
+
+  function applyBgMode(mode) {
+    state.bgMode = BG_EXPORT_FILLS.hasOwnProperty(mode) ? mode : 'checker';
+    els.canvasWrapper.className = `canvas-wrapper bg-${state.bgMode}`;
+    els.bgSwitcher.querySelectorAll('.chip').forEach(c => {
+      c.classList.toggle('active', c.dataset.bg === state.bgMode);
+    });
+    updateExportButtonLabel();
+  }
+
+  function applyPreset(scene, preset) {
+    if (!scene || !preset) return;
+    const defaults = {};
+    for (const f of scene.schema || []) defaults[f.key] = f.default;
+    state.params = { ...defaults, ...(preset.params || {}) };
+    if (typeof preset.duration === 'number') {
+      state.duration = clamp(preset.duration, scene.meta.minDuration || 0.5, scene.meta.maxDuration || 120);
+      els.durationInput.value = state.duration.toFixed(1);
+    }
+    if (typeof preset.loop === 'boolean') {
+      state.loop = preset.loop;
+      updateLoopBtn();
+    }
+    if (preset.bgMode) applyBgMode(preset.bgMode);
+    if (preset.resPresetId && !scene.meta.lockAspect) {
+      state.resPresetId = preset.resPresetId;
+      if (preset.customW) {
+        state.customW = preset.customW;
+        els.customW.value = preset.customW;
+      }
+      if (preset.customH) {
+        state.customH = preset.customH;
+        els.customH.value = preset.customH;
+      }
+      populateResPresets();
+      applyResolution();
+    }
+    saveParams(scene);
+    saveGlobalPrefs();
+    buildInspector(scene);
+    replay(true);
+  }
+
   function selectScene(id, playAudio = false) {
     const scene = registry.find(o => o.meta.id === id);
     if (!scene) return;
 
     stopLiveAudio();
     state.activeId = scene.meta.id;
-    state.params = loadSavedParams(scene);
-    state.duration = scene.meta.defaultDuration || 5.0;
-    state.loop = Boolean(scene.meta.defaultLoop);
+    const mem = loadSceneMemory(scene);
+    state.params = mem.params;
+    state.duration = mem.duration;
+    state.loop = mem.loop;
 
     applyResolution();
 
@@ -877,8 +1241,10 @@
     els.audioControls.classList.toggle('hidden', !hasAudio);
     els.btnExportWav.disabled = !hasAudio;
 
+    saveGlobalPrefs();
     updateLoopBtn();
     renderSceneList(els.sceneSearch.value);
+    renderPresetDropdown(scene);
     buildInspector(scene);
     replay(playAudio);
   }
@@ -1787,10 +2153,17 @@
     els.resPreset.addEventListener('change', e => {
       state.resPresetId = e.target.value;
       applyResolution();
+      saveGlobalPrefs();
     });
 
-    els.customW.addEventListener('change', applyResolution);
-    els.customH.addEventListener('change', applyResolution);
+    els.customW.addEventListener('change', () => {
+      applyResolution();
+      saveGlobalPrefs();
+    });
+    els.customH.addEventListener('change', () => {
+      applyResolution();
+      saveGlobalPrefs();
+    });
 
     if (window.ResizeObserver) {
       new ResizeObserver(() => fitCanvasWrapper()).observe(els.stageViewport);
@@ -1813,11 +2186,8 @@
     els.bgSwitcher.addEventListener('click', e => {
       const chip = e.target.closest('.chip');
       if (!chip) return;
-      els.bgSwitcher.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
-      chip.classList.add('active');
-      state.bgMode = chip.dataset.bg || 'checker';
-      els.canvasWrapper.className = `canvas-wrapper bg-${state.bgMode}`;
-      updateExportButtonLabel();
+      applyBgMode(chip.dataset.bg || 'checker');
+      saveGlobalPrefs();
     });
 
     els.btnReplay.addEventListener('click', () => replay(true));
@@ -1835,6 +2205,7 @@
     els.btnLoop.addEventListener('click', () => {
       state.loop = !state.loop;
       updateLoopBtn();
+      saveParams(getActiveScene());
     });
 
     els.timelineSlider.addEventListener('input', e => {
@@ -1853,14 +2224,129 @@
       state.duration = clamp(parseFloat(e.target.value) || 5.0, min, max);
       els.durationInput.value = state.duration.toFixed(1);
       if (state.currentTime > state.duration) state.currentTime = state.duration;
+      saveParams(scene);
       updateTimelineUI();
+    });
+
+    els.presetSelect.addEventListener('change', e => {
+      const scene = getActiveScene();
+      const name = e.target.value;
+      els.btnDeletePreset.disabled = !name;
+      if (!scene || !name) return;
+      const found = getScenePresets(scene.meta.id).find(p => p.name === name);
+      if (found) applyPreset(scene, found);
+    });
+
+    els.btnSavePreset.addEventListener('click', () => {
+      const scene = getActiveScene();
+      if (!scene) return;
+      openPresetModal(els.presetSelect.value || '');
+    });
+
+    els.btnPresetCancel.addEventListener('click', closePresetModal);
+    els.btnPresetConfirm.addEventListener('click', confirmSavePreset);
+    els.presetModal.addEventListener('click', e => {
+      if (e.target === els.presetModal) closePresetModal();
+    });
+    els.presetNameInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        confirmSavePreset();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closePresetModal();
+      }
+    });
+
+    els.btnDeletePreset.addEventListener('click', () => {
+      const scene = getActiveScene();
+      const name = els.presetSelect.value;
+      if (!scene || !name) return;
+      const all = loadAllPresets();
+      const list = Array.isArray(all[scene.meta.id]) ? all[scene.meta.id] : [];
+      all[scene.meta.id] = list.filter(p => p.name !== name);
+      saveAllPresets(all);
+      renderPresetDropdown(scene);
+      showToast(tr('presetDeleted')(name));
+    });
+
+    els.btnToggleExportMore.addEventListener('click', () => {
+      const isOpen = els.btnToggleExportMore.getAttribute('aria-expanded') === 'true';
+      setExportMoreOpen(!isOpen);
+    });
+
+    els.btnExportPresets.addEventListener('click', () => {
+      const all = loadAllPresets();
+      const payload = {
+        studio: 'SnoAkari Canvas Motion Studio',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        presets: all
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      downloadBlob(blob, 'snoakari_presets.json');
+    });
+
+    els.btnImportPresets.addEventListener('click', () => {
+      els.presetFileInput.value = '';
+      els.presetFileInput.click();
+    });
+
+    els.presetFileInput.addEventListener('change', async e => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const parsed = JSON.parse(await file.text());
+        const incoming = parsed && typeof parsed.presets === 'object' ? parsed.presets : parsed;
+        if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) throw new Error('bad format');
+
+        const all = loadAllPresets();
+        const installedIds = new Set(registry.map(o => o.meta.id));
+        const missingIds = [];
+        let importedCount = 0;
+        for (const [sceneId, arr] of Object.entries(incoming)) {
+          if (!Array.isArray(arr)) continue;
+          const cur = Array.isArray(all[sceneId]) ? all[sceneId] : [];
+          let addedForScene = 0;
+          for (const item of arr) {
+            if (!item || typeof item.name !== 'string' || !item.name.trim()) continue;
+            const idx = cur.findIndex(p => p.name === item.name);
+            if (idx >= 0) cur[idx] = item;
+            else cur.push(item);
+            importedCount++;
+            addedForScene++;
+          }
+          all[sceneId] = cur;
+          if (addedForScene > 0 && !installedIds.has(sceneId)) {
+            missingIds.push(sceneId);
+          }
+        }
+        saveAllPresets(all);
+        renderPresetDropdown(getActiveScene());
+        if (missingIds.length > 0) {
+          showToast(tr('presetImportMissing')(importedCount, missingIds.join(', ')));
+        } else {
+          showToast(tr('presetImportOk')(importedCount));
+        }
+      } catch (_) {
+        showToast(tr('presetImportErr'), true);
+      }
     });
 
     els.btnResetParams.addEventListener('click', () => {
       const scene = getActiveScene();
       if (!scene) return;
-      try { localStorage.removeItem(storageKey(scene.meta.id)); } catch (_) {}
-      state.params = loadSavedParams(scene);
+      try {
+        localStorage.removeItem(storageKey(scene.meta.id));
+        localStorage.removeItem(sceneStateKey(scene.meta.id));
+      } catch (_) {}
+      const mem = loadSceneMemory(scene);
+      state.params = mem.params;
+      state.duration = mem.duration;
+      state.loop = mem.loop;
+      els.durationInput.value = state.duration.toFixed(1);
+      updateLoopBtn();
+      renderPresetDropdown(scene);
       buildInspector(scene);
       replay(false);
     });
@@ -1868,12 +2354,18 @@
     els.sfxEnabled.addEventListener('change', e => {
       state.sfxEnabled = e.target.checked;
       if (!state.sfxEnabled) stopLiveAudio();
+      saveGlobalPrefs();
     });
 
     els.sfxVolume.addEventListener('input', e => {
       state.sfxVolume = parseFloat(e.target.value);
       els.sfxVolReadout.textContent = `${Math.round(state.sfxVolume * 100)}%`;
+      saveGlobalPrefs();
     });
+
+    if (els.codecSelect) {
+      els.codecSelect.addEventListener('change', saveGlobalPrefs);
+    }
 
     els.btnExportVideo.addEventListener('click', () => exportWebm());
     els.btnExportPngSeq.addEventListener('click', () => exportPngSequence());
@@ -1939,15 +2431,46 @@
 
     async boot() {
       state.pinnedIds = loadPinnedIds();
+      const prefs = loadGlobalPrefs();
+      if (prefs.bgMode) state.bgMode = prefs.bgMode;
+      if (prefs.resPresetId) state.resPresetId = prefs.resPresetId;
+      if (typeof prefs.customW === 'number') state.customW = prefs.customW;
+      if (typeof prefs.customH === 'number') state.customH = prefs.customH;
+      if (typeof prefs.sfxEnabled === 'boolean') state.sfxEnabled = prefs.sfxEnabled;
+      if (typeof prefs.sfxVolume === 'number') state.sfxVolume = prefs.sfxVolume;
+
       cacheElements();
+      els.customW.value = state.customW;
+      els.customH.value = state.customH;
+      els.sfxEnabled.checked = state.sfxEnabled;
+      els.sfxVolume.value = state.sfxVolume;
+      els.sfxVolReadout.textContent = `${Math.round(state.sfxVolume * 100)}%`;
+      if (prefs.codec && els.codecSelect) els.codecSelect.value = prefs.codec;
+
       bindEvents();
+      enhanceSelect(els.resPreset, { compact: true, inline: true });
+      enhanceSelect(els.presetSelect, { compact: true });
+      enhanceSelect(els.codecSelect, { compact: true });
+      document.addEventListener('click', closeAllCustomSelects);
+      window.addEventListener('resize', closeAllCustomSelects);
       applyLanguage();
+      applyBgMode(state.bgMode);
+      try {
+        setExportMoreOpen(localStorage.getItem('snoakari-cms:exportOpen') === '1');
+      } catch (_) {
+        setExportMoreOpen(false);
+      }
+
       const manifest = Array.isArray(window.CANVAS_MOTION_MANIFEST) ? window.CANVAS_MOTION_MANIFEST : [];
       await loadScriptsSequentially(manifest);
       renderCategoryBar();
       renderSceneList();
       if (registry.length > 0) {
-        selectScene(registry[0].meta.id, false);
+        const initialId =
+          prefs.lastSceneId && registry.some(o => o.meta.id === prefs.lastSceneId)
+            ? prefs.lastSceneId
+            : registry[0].meta.id;
+        selectScene(initialId, false);
       }
 
       const splash = document.getElementById('studioSplash');
