@@ -140,14 +140,26 @@
           </div>
         </div>
 
+        <div class="export-codec-row">
+          <label for="codecSelect" data-i18n="codecLabel">WebM Codec</label>
+          <select id="codecSelect" class="codec-select">
+            <option value="vp8" data-i18n="codecVp8">VP8 · Smooth 60fps</option>
+            <option value="vp9" data-i18n="codecVp9">VP9 · High Quality</option>
+          </select>
+        </div>
+
         <div class="export-buttons">
           <button class="btn btn-primary" id="btnExportVideo">Export Video · Alpha (.webm)</button>
-          <button class="btn btn-sm" id="btnExportWav" data-i18n="exportWav">Audio Only (.wav)</button>
+          <div class="export-row">
+            <button class="btn btn-sm" id="btnExportPngSeq" data-i18n="exportPngSeq">PNG Sequence (.zip)</button>
+            <button class="btn btn-sm" id="btnExportWav" data-i18n="exportWav">Audio Only (.wav)</button>
+          </div>
         </div>
 
         <details class="ffmpeg-tip">
-          <summary data-i18n="ffmpegSummary">FFmpeg ProRes 4444 Alpha Command</summary>
+          <summary data-i18n="ffmpegSummary">FFmpeg ProRes 4444 Alpha Commands</summary>
           <code>ffmpeg -c:v libvpx-vp9 -i scene.webm -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le -c:a pcm_s16le scene.mov</code>
+          <code>ffmpeg -framerate 60 -i frame_%05d.png -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le scene_60fps.mov</code>
         </details>
       </div>
     </aside>

@@ -26,11 +26,20 @@
       exportTitle: 'Audio & Export',
       enableAudio: 'Enable Procedural Audio',
       volume: 'Volume',
+      codecLabel: 'WebM Codec',
+      codecVp8: 'VP8 · Smooth 60fps',
+      codecVp9: 'VP9 · High Quality',
       exportVideo: modeLabel => `Export Video · ${modeLabel} (.webm)`,
+      exportPngSeq: '60fps PNG Seq (.zip)',
       exportWav: 'Audio Only (.wav)',
-      ffmpegSummary: 'FFmpeg ProRes 4444 Alpha Command',
+      ffmpegSummary: 'FFmpeg ProRes 4444 Alpha Commands',
       obsToast: 'Clean Transparent Mode · Space to replay · Esc to exit',
+      recWarmup: 'Warming up encoder...',
+      recOffline: (modeLabel, cur, tot) => `Offline Rendering (${modeLabel}) ${cur} / ${tot} (60fps)`,
+      recMuxing: 'Muxing WebM (60fps CFR)...',
       recVideo: (modeLabel, cur, tot) => `Recording (${modeLabel}) ${cur}s / ${tot}s`,
+      recPng: (cur, tot) => `Rendering PNG ${cur} / ${tot} (60fps)...`,
+      recZip: 'Packing ZIP archive...',
       bgModeLabels: {
         checker: 'Transparent Alpha',
         dark: 'Dark BG',
@@ -67,11 +76,20 @@
       exportTitle: '音频与导出',
       enableAudio: '启用程序化音效',
       volume: '音量',
+      codecLabel: 'WebM 编码',
+      codecVp8: 'VP8 · 流畅 60fps 优先',
+      codecVp9: 'VP9 · 高画质压缩',
       exportVideo: modeLabel => `导出视频 · ${modeLabel} (.webm)`,
-      exportWav: '导出独立音效 (.wav)',
+      exportPngSeq: '60fps 序列帧 (.zip)',
+      exportWav: '独立音效 (.wav)',
       ffmpegSummary: 'FFmpeg 转 ProRes 4444 无损透明命令',
       obsToast: '纯净透明模式 · 按 Space 重播 · 按 Esc 退出',
+      recWarmup: '编码器预热中...',
+      recOffline: (modeLabel, cur, tot) => `离线逐帧渲染（${modeLabel}）${cur} / ${tot} (60fps)`,
+      recMuxing: '正在封装 60fps 恒定帧率 WebM...',
       recVideo: (modeLabel, cur, tot) => `录制中（${modeLabel}）${cur}s / ${tot}s`,
+      recPng: (cur, tot) => `逐帧渲染 PNG ${cur} / ${tot} (60fps)...`,
+      recZip: '正在打包 ZIP...',
       bgModeLabels: {
         checker: '透明通道',
         dark: '深色底',
@@ -418,7 +436,9 @@
       sfxEnabled: document.getElementById('sfxEnabled'),
       sfxVolume: document.getElementById('sfxVolume'),
       sfxVolReadout: document.getElementById('sfxVolReadout'),
+      codecSelect: document.getElementById('codecSelect'),
       btnExportVideo: document.getElementById('btnExportVideo'),
+      btnExportPngSeq: document.getElementById('btnExportPngSeq'),
       btnExportWav: document.getElementById('btnExportWav'),
       btnObsMode: document.getElementById('btnObsMode'),
       obsToast: document.getElementById('obsToast')
@@ -810,7 +830,12 @@
     const dt = Math.min(0.05, (ts - state.lastTs) / 1000);
     state.lastTs = ts;
 
-    if (state.playing && !state.isExporting) {
+    if (state.isExporting) {
+      requestAnimationFrame(tick);
+      return;
+    }
+
+    if (state.playing) {
       state.currentTime += dt;
       if (state.currentTime >= state.duration) {
         if (state.loop) {
@@ -832,18 +857,111 @@
   // =========================================================================
   // 5. Export: Transparent WebM, Green Screen WebM, Standalone WAV
   // =========================================================================
-  function pickWebmMime() {
-    const list = [
+  function pickWebmMime(preferred = 'vp8') {
+    const vp8First = [
+      'video/webm;codecs=vp8,opus',
+      'video/webm;codecs=vp9,opus',
+      'video/webm;codecs=vp8',
+      'video/webm;codecs=vp9',
+      'video/webm'
+    ];
+    const vp9First = [
       'video/webm;codecs=vp9,opus',
       'video/webm;codecs=vp8,opus',
       'video/webm;codecs=vp9',
       'video/webm;codecs=vp8',
       'video/webm'
     ];
+    const list = preferred === 'vp9' ? vp9First : vp8First;
     for (const m of list) {
       if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m;
     }
     return '';
+  }
+
+  // Zero-dependency uncompressed ZIP (STORE) builder for 60fps PNG sequences
+  const CRC32_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      t[i] = c >>> 0;
+    }
+    return t;
+  })();
+
+  function crc32(bytes) {
+    let c = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) c = CRC32_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+
+  function buildZipBlob(files) {
+    const encoder = new TextEncoder();
+    const localParts = [];
+    const centralParts = [];
+    let offset = 0;
+
+    for (const f of files) {
+      const nameBytes = encoder.encode(f.name);
+      const data = f.data;
+      const crc = crc32(data);
+      const size = data.length;
+
+      const local = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(local.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0, true);
+      lv.setUint16(8, 0, true); // STORE
+      lv.setUint16(10, 0, true);
+      lv.setUint16(12, 0, true);
+      lv.setUint32(14, crc, true);
+      lv.setUint32(18, size, true);
+      lv.setUint32(22, size, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      local.set(nameBytes, 30);
+      localParts.push(local, data);
+
+      const central = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(central.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, 0, true);
+      cv.setUint16(14, 0, true);
+      cv.setUint32(16, crc, true);
+      cv.setUint32(20, size, true);
+      cv.setUint32(24, size, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, offset, true);
+      central.set(nameBytes, 46);
+      centralParts.push(central);
+
+      offset += local.length + size;
+    }
+
+    const centralSize = centralParts.reduce((s, a) => s + a.length, 0);
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, files.length, true);
+    ev.setUint16(10, files.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+
+    return new Blob([...localParts, ...centralParts, eocd], { type: 'application/zip' });
   }
 
   function downloadBlob(blob, filename) {
@@ -907,32 +1025,489 @@
     els.btnExportVideo.textContent = tr('exportVideo')(getBgModeLabel());
   }
 
+  // =========================================================================
+  // Offline 60fps CFR WebM Muxer & WebCodecs Encoder (Zero Dropped Frames)
+  // =========================================================================
+  function ebmlVint(size) {
+    if (size < 0x7f) return new Uint8Array([0x80 | size]);
+    if (size < 0x3fff) return new Uint8Array([0x40 | (size >> 8), size & 0xff]);
+    if (size < 0x1fffff) return new Uint8Array([0x20 | (size >> 16), (size >> 8) & 0xff, size & 0xff]);
+    if (size < 0x0fffffff) {
+      return new Uint8Array([0x10 | (size >>> 24), (size >>> 16) & 0xff, (size >>> 8) & 0xff, size & 0xff]);
+    }
+    const out = new Uint8Array(8);
+    out[0] = 0x01;
+    let v = BigInt(size);
+    for (let i = 7; i >= 1; i--) {
+      out[i] = Number(v & 0xffn);
+      v >>= 8n;
+    }
+    return out;
+  }
+
+  function ebmlIdBytes(id) {
+    if (id < 0x100) return new Uint8Array([id]);
+    if (id < 0x10000) return new Uint8Array([(id >> 8) & 0xff, id & 0xff]);
+    if (id < 0x1000000) return new Uint8Array([(id >> 16) & 0xff, (id >> 8) & 0xff, id & 0xff]);
+    return new Uint8Array([(id >>> 24) & 0xff, (id >>> 16) & 0xff, (id >>> 8) & 0xff, id & 0xff]);
+  }
+
+  function concatU8(parts) {
+    let total = 0;
+    for (const p of parts) total += p.length;
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const p of parts) {
+      out.set(p, offset);
+      offset += p.length;
+    }
+    return out;
+  }
+
+  function ebmlEl(id, payload) {
+    const body = Array.isArray(payload) ? concatU8(payload) : payload;
+    return concatU8([ebmlIdBytes(id), ebmlVint(body.length), body]);
+  }
+
+  function ebmlUint(id, val) {
+    const bytes = [];
+    let v = val;
+    do {
+      bytes.unshift(v & 0xff);
+      v = Math.floor(v / 256);
+    } while (v > 0);
+    return ebmlEl(id, new Uint8Array(bytes));
+  }
+
+  function ebmlSint(id, val) {
+    if (val >= -128 && val <= 127) return ebmlEl(id, new Uint8Array([val & 0xff]));
+    const buf = new ArrayBuffer(2);
+    new DataView(buf).setInt16(0, val, false);
+    return ebmlEl(id, new Uint8Array(buf));
+  }
+
+  function ebmlFloat64(id, val) {
+    const buf = new ArrayBuffer(8);
+    new DataView(buf).setFloat64(0, val, false);
+    return ebmlEl(id, new Uint8Array(buf));
+  }
+
+  function ebmlStr(id, str) {
+    return ebmlEl(id, new TextEncoder().encode(str));
+  }
+
+  function muxWebm({ width, height, fps, durationSec, codecId, hasAlpha, videoFrames, audioPackets }) {
+    const ebmlHeader = ebmlEl(0x1a45dfa3, [
+      ebmlUint(0x4286, 1),
+      ebmlUint(0x42f7, 1),
+      ebmlUint(0x42f2, 4),
+      ebmlUint(0x42f3, 8),
+      ebmlStr(0x4282, 'webm'),
+      ebmlUint(0x4287, 4),
+      ebmlUint(0x4285, 2)
+    ]);
+
+    const info = ebmlEl(0x1549a966, [
+      ebmlUint(0x2ad7b1, 1000000), // 1ms timecode scale
+      ebmlStr(0x4d80, 'SnoAkariStudio'),
+      ebmlStr(0x5741, 'SnoAkariStudio'),
+      ebmlFloat64(0x4489, durationSec * 1000)
+    ]);
+
+    const videoProps = [
+      ebmlUint(0xb0, width),
+      ebmlUint(0xba, height)
+    ];
+    if (hasAlpha) videoProps.push(ebmlUint(0x53c0, 1)); // AlphaMode = 1
+
+    const trackEntries = [
+      ebmlEl(0xae, [
+        ebmlUint(0xd7, 1),
+        ebmlUint(0x73c5, 1),
+        ebmlUint(0x83, 1),
+        ebmlStr(0x86, codecId),
+        ebmlUint(0x23e383, Math.round(1e9 / fps)),
+        ebmlEl(0xe0, videoProps)
+      ])
+    ];
+
+    const hasAudioTrack = Array.isArray(audioPackets) && audioPackets.length > 0;
+    if (hasAudioTrack) {
+      // Standard 19-byte OpusHead (v1, 2ch, pre-skip 312, 48kHz)
+      const opusHead = new Uint8Array([
+        0x4f, 0x70, 0x75, 0x73, 0x48, 0x65, 0x61, 0x64,
+        0x01, 0x02, 0x38, 0x01, 0x80, 0xbb, 0x00, 0x00,
+        0x00, 0x00, 0x00
+      ]);
+      trackEntries.push(
+        ebmlEl(0xae, [
+          ebmlUint(0xd7, 2),
+          ebmlUint(0x73c5, 2),
+          ebmlUint(0x83, 2),
+          ebmlStr(0x86, 'A_OPUS'),
+          ebmlEl(0x63a2, opusHead),
+          ebmlUint(0x56aa, 6500000),
+          ebmlUint(0x56bb, 80000000),
+          ebmlEl(0xe1, [
+            ebmlFloat64(0xb5, 48000),
+            ebmlUint(0x9f, 2)
+          ])
+        ])
+      );
+    }
+
+    const tracksEl = ebmlEl(0x1654ae6b, trackEntries);
+
+    // Merge and sort video frames + audio packets by timestamp (ms)
+    const items = [];
+    for (const vf of videoFrames) items.push({ kind: 'v', timeMs: vf.timeMs, frame: vf });
+    if (hasAudioTrack) {
+      for (const ap of audioPackets) items.push({ kind: 'a', timeMs: ap.timeMs, pkt: ap });
+    }
+    items.sort((a, b) => a.timeMs - b.timeMs || (a.kind === 'v' ? -1 : 1));
+
+    const clusters = [];
+    let curClusterTime = 0;
+    let curBlocks = [];
+    let prevVideoTimeMs = 0;
+
+    const flushCluster = () => {
+      if (!curBlocks.length) return;
+      clusters.push(ebmlEl(0x1f43b675, [ebmlUint(0xe7, curClusterTime), ...curBlocks]));
+      curBlocks = [];
+    };
+
+    for (const it of items) {
+      if (it.kind === 'v') {
+        const vf = it.frame;
+        if (curBlocks.length > 0 && (vf.isKey || vf.timeMs - curClusterTime > 2000)) {
+          flushCluster();
+          curClusterTime = vf.timeMs;
+        } else if (curBlocks.length === 0) {
+          curClusterTime = vf.timeMs;
+        }
+        const rel = clamp(vf.timeMs - curClusterTime, -32768, 32767);
+        const hdr = new Uint8Array(4);
+        hdr[0] = 0x81; // track 1
+        new DataView(hdr.buffer).setInt16(1, rel, false);
+        hdr[3] = hasAlpha ? 0x00 : (vf.isKey ? 0x80 : 0x00);
+
+        if (hasAlpha && vf.alphaData) {
+          const blockData = concatU8([hdr, vf.data]);
+          const blockMore = ebmlEl(0xa6, [
+            ebmlUint(0xee, 1),
+            ebmlEl(0xa5, vf.alphaData)
+          ]);
+          const bgParts = [
+            ebmlEl(0xa1, blockData),
+            ebmlEl(0x75a1, [blockMore])
+          ];
+          if (!vf.isKey) {
+            bgParts.push(ebmlSint(0xfb, Math.min(-1, prevVideoTimeMs - vf.timeMs)));
+          }
+          curBlocks.push(ebmlEl(0xa0, bgParts));
+        } else {
+          curBlocks.push(ebmlEl(0xa3, concatU8([hdr, vf.data])));
+        }
+        prevVideoTimeMs = vf.timeMs;
+      } else {
+        const ap = it.pkt;
+        if (curBlocks.length === 0) curClusterTime = ap.timeMs;
+        const rel = clamp(ap.timeMs - curClusterTime, -32768, 32767);
+        const hdr = new Uint8Array(4);
+        hdr[0] = 0x82; // track 2
+        new DataView(hdr.buffer).setInt16(1, rel, false);
+        hdr[3] = 0x80;
+        curBlocks.push(ebmlEl(0xa3, concatU8([hdr, ap.data])));
+      }
+    }
+    flushCluster();
+
+    const segment = ebmlEl(0x18538067, [info, tracksEl, ...clusters]);
+    return new Blob([ebmlHeader, segment], { type: 'video/webm' });
+  }
+
+  async function encodeOpusOffline(scene, duration) {
+    if (typeof AudioEncoder === 'undefined' || typeof AudioData === 'undefined') return [];
+    const sr = 48000;
+    const support = await AudioEncoder.isConfigSupported({
+      codec: 'opus',
+      sampleRate: sr,
+      numberOfChannels: 2,
+      bitrate: 192000
+    });
+    if (!support || !support.supported) return [];
+
+    const offline = new OfflineAudioContext(2, Math.ceil(sr * duration), sr);
+    const master = offline.createGain();
+    master.gain.setValueAtTime(state.sfxVolume, 0);
+    master.connect(offline.destination);
+    scene.scheduleAudio(offline, master, 0.01, duration, { ...state.params }, sfxLib);
+    const rendered = await offline.startRendering();
+
+    const packets = [];
+    const encoder = new AudioEncoder({
+      output: chunk => {
+        const data = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(data);
+        packets.push({ timeMs: Math.round(chunk.timestamp / 1000), data });
+      },
+      error: err => console.warn('[CanvasMotionStudio] AudioEncoder error:', err)
+    });
+    encoder.configure({ codec: 'opus', sampleRate: sr, numberOfChannels: 2, bitrate: 192000 });
+
+    const left = rendered.getChannelData(0);
+    const right = rendered.numberOfChannels > 1 ? rendered.getChannelData(1) : left;
+    const frameSize = 960; // 20ms at 48kHz
+    for (let offset = 0; offset < rendered.length; offset += frameSize) {
+      const count = Math.min(frameSize, rendered.length - offset);
+      const planar = new Float32Array(count * 2);
+      planar.set(left.subarray(offset, offset + count), 0);
+      planar.set(right.subarray(offset, offset + count), count);
+      const ad = new AudioData({
+        format: 'f32-planar',
+        sampleRate: sr,
+        numberOfFrames: count,
+        numberOfChannels: 2,
+        timestamp: Math.round((offset / sr) * 1e6),
+        data: planar
+      });
+      encoder.encode(ad);
+      ad.close();
+    }
+
+    await encoder.flush();
+    encoder.close();
+    return packets;
+  }
+
+  async function encodeWebmOffline({ scene, mode, modeLabel, preferredCodec }) {
+    if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null;
+
+    const fps = 60;
+    const totalFrames = Math.max(1, Math.round(state.duration * fps));
+    const hasAlpha = mode === 'checker';
+    const w = els.canvas.width;
+    const h = els.canvas.height;
+    const bitrate = Math.min(20_000_000, Math.max(4_000_000, Math.round(w * h * 8)));
+
+    const codecCandidates = preferredCodec === 'vp9'
+      ? [{ webcodecs: 'vp09.00.41.08', matroska: 'V_VP9' }, { webcodecs: 'vp8', matroska: 'V_VP8' }]
+      : [{ webcodecs: 'vp8', matroska: 'V_VP8' }, { webcodecs: 'vp09.00.41.08', matroska: 'V_VP9' }];
+
+    let chosen = null;
+    for (const c of codecCandidates) {
+      try {
+        const res = await VideoEncoder.isConfigSupported({
+          codec: c.webcodecs,
+          width: w,
+          height: h,
+          framerate: fps,
+          bitrate
+        });
+        if (res && res.supported) {
+          chosen = c;
+          break;
+        }
+      } catch (_) {}
+    }
+    if (!chosen) return null;
+
+    const rgbChunks = [];
+    const alphaChunks = [];
+    const rgbEncoder = new VideoEncoder({
+      output: chunk => {
+        const data = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(data);
+        rgbChunks.push({ timeMs: Math.round(chunk.timestamp / 1000), isKey: chunk.type === 'key', data });
+      },
+      error: err => console.error('[CanvasMotionStudio] RGB VideoEncoder error:', err)
+    });
+    rgbEncoder.configure({ codec: chosen.webcodecs, width: w, height: h, framerate: fps, bitrate });
+
+    let alphaEncoder = null;
+    if (hasAlpha) {
+      alphaEncoder = new VideoEncoder({
+        output: chunk => {
+          const data = new Uint8Array(chunk.byteLength);
+          chunk.copyTo(data);
+          alphaChunks.push({ timeMs: Math.round(chunk.timestamp / 1000), isKey: chunk.type === 'key', data });
+        },
+        error: err => console.error('[CanvasMotionStudio] Alpha VideoEncoder error:', err)
+      });
+      alphaEncoder.configure({ codec: chosen.webcodecs, width: w, height: h, framerate: fps, bitrate: Math.round(bitrate * 0.5) });
+    }
+
+    const srcCanvas = document.createElement('canvas');
+    srcCanvas.width = w;
+    srcCanvas.height = h;
+    const srcCtx = srcCanvas.getContext('2d', { alpha: true, willReadFrequently: true });
+
+    let rgbCanvas = srcCanvas;
+    let rgbCtx = srcCtx;
+    let alphaCanvas = null;
+    let alphaCtx = null;
+    let rgbImg = null;
+    let alphaImg = null;
+    if (hasAlpha) {
+      rgbCanvas = document.createElement('canvas');
+      rgbCanvas.width = w;
+      rgbCanvas.height = h;
+      rgbCtx = rgbCanvas.getContext('2d', { alpha: false });
+      rgbImg = rgbCtx.createImageData(w, h);
+
+      alphaCanvas = document.createElement('canvas');
+      alphaCanvas.width = w;
+      alphaCanvas.height = h;
+      alphaCtx = alphaCanvas.getContext('2d', { alpha: false });
+      alphaImg = alphaCtx.createImageData(w, h);
+    }
+
+    const frameDurUs = Math.round(1e6 / fps);
+
+    for (let i = 0; i < totalFrames; i++) {
+      state.currentTime = i / fps;
+      renderCurrentFrame();
+      updateTimelineUI();
+
+      srcCtx.clearRect(0, 0, w, h);
+      srcCtx.drawImage(els.canvas, 0, 0);
+
+      const tsUs = Math.round((i * 1e6) / fps);
+      const isKey = i % 60 === 0;
+
+      if (hasAlpha) {
+        const raw = srcCtx.getImageData(0, 0, w, h).data;
+        const rOut = rgbImg.data;
+        const aOut = alphaImg.data;
+        for (let p = 0; p < raw.length; p += 4) {
+          const a = raw[p + 3];
+          if (a > 0) {
+            rOut[p] = raw[p];
+            rOut[p + 1] = raw[p + 1];
+            rOut[p + 2] = raw[p + 2];
+          } else {
+            rOut[p] = 0;
+            rOut[p + 1] = 0;
+            rOut[p + 2] = 0;
+          }
+          rOut[p + 3] = 255;
+          aOut[p] = a;
+          aOut[p + 1] = a;
+          aOut[p + 2] = a;
+          aOut[p + 3] = 255;
+        }
+        rgbCtx.putImageData(rgbImg, 0, 0);
+        alphaCtx.putImageData(alphaImg, 0, 0);
+
+        const rf = new VideoFrame(rgbCanvas, { timestamp: tsUs, duration: frameDurUs });
+        const af = new VideoFrame(alphaCanvas, { timestamp: tsUs, duration: frameDurUs });
+        rgbEncoder.encode(rf, { keyFrame: isKey });
+        alphaEncoder.encode(af, { keyFrame: isKey });
+        rf.close();
+        af.close();
+      } else {
+        const rf = new VideoFrame(srcCanvas, { timestamp: tsUs, duration: frameDurUs });
+        rgbEncoder.encode(rf, { keyFrame: isKey });
+        rf.close();
+      }
+
+      while (rgbEncoder.encodeQueueSize > 8 || (alphaEncoder && alphaEncoder.encodeQueueSize > 8)) {
+        await new Promise(resolve => setTimeout(resolve, 4));
+      }
+
+      if (i % 4 === 0 || i === totalFrames - 1) {
+        els.recText.textContent = tr('recOffline')(modeLabel, i + 1, totalFrames);
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+    }
+
+    state.currentTime = state.duration;
+    updateTimelineUI();
+
+    els.recText.textContent = tr('recMuxing');
+    await rgbEncoder.flush();
+    rgbEncoder.close();
+    if (alphaEncoder) {
+      await alphaEncoder.flush();
+      alphaEncoder.close();
+    }
+
+    const videoFrames = rgbChunks.map((rc, idx) => ({
+      timeMs: rc.timeMs,
+      isKey: rc.isKey,
+      data: rc.data,
+      alphaData: hasAlpha && alphaChunks[idx] ? alphaChunks[idx].data : null
+    }));
+
+    let audioPackets = [];
+    const hasAudio = typeof scene.scheduleAudio === 'function';
+    if (hasAudio && state.sfxEnabled && state.sfxVolume > 0) {
+      try {
+        audioPackets = await encodeOpusOffline(scene, state.duration);
+      } catch (err) {
+        console.warn('[CanvasMotionStudio] Offline Opus skipped:', err);
+      }
+    }
+
+    return muxWebm({
+      width: w,
+      height: h,
+      fps,
+      durationSec: state.duration,
+      codecId: chosen.matroska,
+      hasAlpha,
+      videoFrames,
+      audioPackets
+    });
+  }
+
   async function exportWebm() {
     const scene = getActiveScene();
     if (!scene || state.isExporting) return;
 
-    const mimeType = pickWebmMime();
-    if (!mimeType) {
-      alert(tr('errNoRecorder'));
-      return;
-    }
-
+    const preferredCodec = (els.codecSelect && els.codecSelect.value) || 'vp8';
     const mode = state.bgMode;
     const modeLabel = getBgModeLabel();
+    const warmupMs = 200;
     state.isExporting = true;
     state.playing = false;
     stopLiveAudio();
-    state.exportBgFill = BG_EXPORT_FILLS[mode] ?? null;
 
-    [els.btnExportVideo, els.btnExportWav].forEach(b => (b.disabled = true));
+    [els.btnExportVideo, els.btnExportPngSeq, els.btnExportWav].forEach(b => (b.disabled = true));
     els.recBadge.classList.add('active');
 
     try {
+      state.exportBgFill = BG_EXPORT_FILLS[mode] ?? null;
+
+      // 1. Prefer True Offline 60fps CFR WebCodecs Encoder (zero dropped frames)
+      const offlineBlob = await encodeWebmOffline({ scene, mode, modeLabel, preferredCodec });
+      if (offlineBlob) {
+        const suffix = mode === 'checker' ? 'alpha' : mode;
+        downloadBlob(offlineBlob, `${scene.meta.id}_${suffix}.webm`);
+        return;
+      }
+
+      // 2. Fallback to real-time MediaRecorder only if WebCodecs is unavailable
+      const mimeType = pickWebmMime(preferredCodec);
+      if (!mimeType) {
+        alert(tr('errNoRecorder'));
+        return;
+      }
+
+      els.recText.textContent = tr('recWarmup');
       state.currentTime = 0;
       renderCurrentFrame();
 
-      const stream = els.canvas.captureStream(60);
-      const tracks = [...stream.getVideoTracks()];
+      const stream = els.canvas.captureStream(0);
+      const videoTrack = stream.getVideoTracks()[0];
+      const tracks = [videoTrack];
+
+      const pushVideoFrame = () => {
+        if (videoTrack && typeof videoTrack.requestFrame === 'function') {
+          videoTrack.requestFrame();
+        }
+      };
 
       let exportAudioCtx = null;
       const hasAudio = typeof scene.scheduleAudio === 'function';
@@ -944,13 +1519,13 @@
         master.gain.setValueAtTime(state.sfxVolume, exportAudioCtx.currentTime);
         master.connect(dest);
         tracks.push(...dest.stream.getAudioTracks());
-        scene.scheduleAudio(exportAudioCtx, master, exportAudioCtx.currentTime + 0.04, state.duration, { ...state.params }, sfxLib);
+        scene.scheduleAudio(exportAudioCtx, master, exportAudioCtx.currentTime + warmupMs / 1000, state.duration, { ...state.params }, sfxLib);
       }
 
       const chunks = [];
       const recorder = new MediaRecorder(new MediaStream(tracks), {
         mimeType,
-        videoBitsPerSecond: 14_000_000,
+        videoBitsPerSecond: 16_000_000,
         audioBitsPerSecond: 192_000
       });
       recorder.ondataavailable = e => {
@@ -959,17 +1534,26 @@
       const done = new Promise(resolve => (recorder.onstop = resolve));
 
       recorder.start();
-      const startPerf = performance.now();
+      const recStartPerf = performance.now();
       const durMs = state.duration * 1000;
 
       await new Promise(resolve => {
         function step(now) {
-          const elapsed = (now - startPerf) / 1000;
+          const sinceStart = now - recStartPerf;
+          if (sinceStart < warmupMs) {
+            state.currentTime = 0;
+            renderCurrentFrame();
+            pushVideoFrame();
+            requestAnimationFrame(step);
+            return;
+          }
+          const elapsed = (sinceStart - warmupMs) / 1000;
           state.currentTime = Math.min(elapsed, state.duration);
           renderCurrentFrame();
+          pushVideoFrame();
           updateTimelineUI();
           els.recText.textContent = tr('recVideo')(modeLabel, state.currentTime.toFixed(1), state.duration.toFixed(1));
-          if (now - startPerf < durMs + 60) {
+          if (sinceStart - warmupMs < durMs + 60) {
             requestAnimationFrame(step);
           } else {
             resolve();
@@ -977,6 +1561,9 @@
         }
         requestAnimationFrame(step);
       });
+
+      state.currentTime = state.duration;
+      updateTimelineUI();
 
       recorder.stop();
       await done;
@@ -996,6 +1583,65 @@
       els.recBadge.classList.remove('active');
       const hasAudio = typeof scene.scheduleAudio === 'function';
       els.btnExportVideo.disabled = false;
+      els.btnExportPngSeq.disabled = false;
+      els.btnExportWav.disabled = !hasAudio;
+      renderCurrentFrame();
+    }
+  }
+
+  async function exportPngSequence() {
+    const scene = getActiveScene();
+    if (!scene || state.isExporting) return;
+
+    const fps = 60;
+    const totalFrames = Math.max(1, Math.round(state.duration * fps));
+    const mode = state.bgMode;
+
+    state.isExporting = true;
+    state.playing = false;
+    stopLiveAudio();
+
+    [els.btnExportVideo, els.btnExportPngSeq, els.btnExportWav].forEach(b => (b.disabled = true));
+    els.recBadge.classList.add('active');
+
+    try {
+      state.exportBgFill = BG_EXPORT_FILLS[mode] ?? null;
+
+      const files = [];
+      for (let i = 0; i < totalFrames; i++) {
+        state.currentTime = i / fps;
+        renderCurrentFrame();
+        updateTimelineUI();
+
+        const blob = await new Promise(resolve => els.canvas.toBlob(resolve, 'image/png'));
+        const data = new Uint8Array(await blob.arrayBuffer());
+        const name = `frame_${String(i).padStart(5, '0')}.png`;
+        files.push({ name, data });
+
+        if (i % 4 === 0 || i === totalFrames - 1) {
+          els.recText.textContent = tr('recPng')(i + 1, totalFrames);
+          await new Promise(resolve => setTimeout(resolve, 0));
+        }
+      }
+
+      state.currentTime = state.duration;
+      updateTimelineUI();
+
+      els.recText.textContent = tr('recZip');
+      await new Promise(resolve => setTimeout(resolve, 16));
+      const zipBlob = buildZipBlob(files);
+      const suffix = mode === 'checker' ? 'alpha' : mode;
+      downloadBlob(zipBlob, `${scene.meta.id}_${suffix}_60fps_png.zip`);
+    } catch (err) {
+      console.error(err);
+      alert(tr('errExportFail') + (err && err.message ? err.message : err));
+    } finally {
+      state.exportBgFill = null;
+      state.isExporting = false;
+      els.recBadge.classList.remove('active');
+      const hasAudio = typeof scene.scheduleAudio === 'function';
+      els.btnExportVideo.disabled = false;
+      els.btnExportPngSeq.disabled = false;
       els.btnExportWav.disabled = !hasAudio;
       renderCurrentFrame();
     }
@@ -1095,6 +1741,7 @@
     });
 
     els.btnExportVideo.addEventListener('click', () => exportWebm());
+    els.btnExportPngSeq.addEventListener('click', () => exportPngSequence());
     els.btnExportWav.addEventListener('click', () => exportWav());
 
     let toastTimer = null;
