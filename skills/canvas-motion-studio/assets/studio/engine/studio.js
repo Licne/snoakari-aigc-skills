@@ -310,7 +310,7 @@
     return src;
   }
 
-  function tick(ctx, dest, opts) {
+  function sfxTick(ctx, dest, opts) {
     const { start = 0, freq = 640, gain = 0.07, dur = 0.035 } = opts || {};
     return tone(ctx, dest, { freq, endFreq: freq * 0.78, start, dur, type: 'triangle', gain, attack: 0.004 });
   }
@@ -322,7 +322,7 @@
     );
   }
 
-  const sfxLib = { createNoise, tone, whoosh, tick, chord };
+  const sfxLib = { createNoise, tone, whoosh, tick: sfxTick, chord };
 
   // =========================================================================
   // 3. Studio State & Registry
@@ -944,15 +944,21 @@
     if (withAudio) playSceneAudioFromZero(getActiveScene());
   }
 
-  function tick(ts) {
-    if (!state.lastTs) state.lastTs = ts;
-    const dt = Math.min(0.05, (ts - state.lastTs) / 1000);
+  function playbackLoop(ts) {
+    if (typeof ts !== 'number' || !Number.isFinite(ts)) {
+      requestAnimationFrame(playbackLoop);
+      return;
+    }
+    if (!Number.isFinite(state.lastTs) || !state.lastTs) state.lastTs = ts;
+    const dt = clamp((ts - state.lastTs) / 1000, 0, 0.05);
     state.lastTs = ts;
 
     if (state.isExporting) {
-      requestAnimationFrame(tick);
+      requestAnimationFrame(playbackLoop);
       return;
     }
+
+    if (!Number.isFinite(state.currentTime)) state.currentTime = 0;
 
     if (state.playing) {
       state.currentTime += dt;
@@ -970,7 +976,7 @@
 
     renderCurrentFrame();
     updateTimelineUI();
-    requestAnimationFrame(tick);
+    requestAnimationFrame(playbackLoop);
   }
 
   // =========================================================================
@@ -1966,7 +1972,7 @@
         splash.classList.add('is-gone');
       }
 
-      requestAnimationFrame(tick);
+      requestAnimationFrame(playbackLoop);
     }
   };
 })();
