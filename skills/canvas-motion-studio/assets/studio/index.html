@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SnoAkari · Canvas Motion Studio</title>
+  <link rel="stylesheet" href="engine/studio.css" />
+</head>
+<body>
+  <!-- Studio Opening Splash -->
+  <div class="studio-splash" id="studioSplash" aria-hidden="true">
+    <div class="splash-inner">
+      <svg class="splash-mark" width="54" height="54" viewBox="0 0 24 24" fill="none">
+        <defs>
+          <linearGradient id="splashGrad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#ffffff" />
+            <stop offset="100%" stop-color="#a5b4fc" />
+          </linearGradient>
+        </defs>
+        <rect x="4.5" y="4.5" width="15" height="15" rx="2.5" transform="rotate(45 12 12)" stroke="url(#splashGrad)" stroke-width="1.4" />
+        <rect x="9.5" y="9.5" width="5" height="5" rx="1" transform="rotate(45 12 12)" fill="url(#splashGrad)" />
+      </svg>
+      <div class="splash-title">SnoAkari</div>
+      <div class="splash-rule"></div>
+      <div class="splash-sub">Canvas Motion Studio</div>
+    </div>
+  </div>
+
+  <header class="app-header">
+    <div class="brand">
+      <svg class="brand-mark" width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="snoakariGrad" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#f8fafc" />
+            <stop offset="100%" stop-color="#a5b4fc" />
+          </linearGradient>
+        </defs>
+        <rect x="4.5" y="4.5" width="15" height="15" rx="2.5" transform="rotate(45 12 12)" stroke="url(#snoakariGrad)" stroke-width="1.6" />
+        <rect x="9.5" y="9.5" width="5" height="5" rx="1" transform="rotate(45 12 12)" fill="url(#snoakariGrad)" />
+      </svg>
+      <span class="brand-title">SnoAkari</span>
+      <span class="brand-sep">/</span>
+      <span class="brand-sub">Canvas Motion Studio</span>
+      <div class="res-control" id="resControl">
+        <select id="resPreset" class="res-select" aria-label="Resolution"></select>
+        <div class="res-custom hidden" id="resCustom">
+          <input type="number" id="customW" min="240" max="7680" step="2" value="1920" aria-label="Width" />
+          <span>×</span>
+          <input type="number" id="customH" min="240" max="7680" step="2" value="1080" aria-label="Height" />
+        </div>
+        <span class="brand-meta" id="resolutionBadge">1920 × 1080 · 60fps</span>
+      </div>
+    </div>
+    <div class="header-actions">
+      <div class="lang-switch" id="langSwitch" role="group" aria-label="Language">
+        <button class="lang-btn" data-lang="en">EN</button>
+        <button class="lang-btn" data-lang="zh">中文</button>
+      </div>
+      <button class="btn btn-sm" id="btnObsMode" data-i18n="obsMode">OBS / Clean View</button>
+    </div>
+  </header>
+
+  <main class="studio-layout">
+    <!-- Left: Scene Library -->
+    <aside class="library-panel">
+      <div class="panel-header">
+        <span data-i18n="libraryTitle">Scenes</span>
+        <span class="count-pill" id="sceneCount">0</span>
+      </div>
+      <div class="library-search">
+        <input type="text" id="sceneSearch" data-i18n-placeholder="searchPlaceholder" placeholder="Filter scenes or categories..." />
+      </div>
+      <div class="scene-list" id="sceneList"></div>
+      <div class="library-footer" id="libraryFooter"></div>
+    </aside>
+
+    <!-- Center: Stage & Playback -->
+    <section class="stage-area">
+      <div class="stage-toolbar">
+        <div class="bg-switcher" id="bgSwitcher">
+          <button class="chip active" data-bg="checker" data-i18n="bgChecker">Alpha Grid</button>
+          <button class="chip" data-bg="dark" data-i18n="bgDark">Dark</button>
+          <button class="chip" data-bg="light" data-i18n="bgLight">Light</button>
+          <button class="chip" data-bg="green" data-i18n="bgGreen">Green</button>
+          <button class="chip" data-bg="blue" data-i18n="bgBlue">Blue</button>
+        </div>
+        <div class="stage-shortcut" data-i18n="shortcutHint">Space: Replay · Esc: Exit Clean View</div>
+      </div>
+
+      <div class="stage-viewport">
+        <div class="canvas-wrapper bg-checker" id="canvasWrapper">
+          <canvas id="renderCanvas" width="1920" height="1080"></canvas>
+          <div class="rec-badge" id="recBadge">
+            <span class="rec-dot"></span>
+            <span id="recText">Recording...</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="playback-bar">
+        <button class="btn btn-primary btn-sm" id="btnReplay" data-i18n="replay">▶ Replay</button>
+        <button class="btn btn-sm" id="btnPlayPause">⏸ Pause</button>
+        <button class="btn btn-sm" id="btnLoop">🔁 Loop: Off</button>
+        <div class="timeline-wrap">
+          <div class="timeline-labels">
+            <span id="timeReadout">0.00s / 5.00s</span>
+            <span id="activeSceneTitle">—</span>
+          </div>
+          <input type="range" id="timelineSlider" min="0" max="5" step="0.01" value="0" />
+        </div>
+        <div class="duration-inline">
+          <label for="durationInput" data-i18n="duration">Duration</label>
+          <input type="number" id="durationInput" min="0.5" max="120" step="0.5" value="5.0" />
+          <span>s</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right: Dynamic Inspector & Export -->
+    <aside class="inspector-panel">
+      <div class="panel-header">
+        <span data-i18n="inspectorTitle">Inspector</span>
+        <button class="btn-link" id="btnResetParams" data-i18n="resetDefaults">Reset</button>
+      </div>
+
+      <div class="inspector-body" id="inspectorForm"></div>
+
+      <div class="export-section">
+        <div class="section-subtitle" data-i18n="exportTitle">Audio &amp; Export</div>
+
+        <div class="audio-controls" id="audioControls">
+          <label class="checkbox-row">
+            <input type="checkbox" id="sfxEnabled" checked />
+            <span data-i18n="enableAudio">Enable Procedural Audio</span>
+          </label>
+          <div class="vol-row">
+            <span data-i18n="volume">Volume</span>
+            <input type="range" id="sfxVolume" min="0" max="1" step="0.05" value="0.8" />
+            <span id="sfxVolReadout">80%</span>
+          </div>
+        </div>
+
+        <div class="export-buttons">
+          <button class="btn btn-primary" id="btnExportVideo">Export Video · Alpha (.webm)</button>
+          <button class="btn btn-sm" id="btnExportWav" data-i18n="exportWav">Audio Only (.wav)</button>
+        </div>
+
+        <details class="ffmpeg-tip">
+          <summary data-i18n="ffmpegSummary">FFmpeg ProRes 4444 Alpha Command</summary>
+          <code>ffmpeg -c:v libvpx-vp9 -i scene.webm -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le -c:a pcm_s16le scene.mov</code>
+        </details>
+      </div>
+    </aside>
+  </main>
+
+  <div class="obs-toast" id="obsToast"></div>
+
+  <script src="engine/studio.js"></script>
+  <script src="engine/manifest.js"></script>
+  <script>
+    window.CanvasMotionStudio.boot();
+  </script>
+</body>
+</html>

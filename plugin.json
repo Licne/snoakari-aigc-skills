@@ -1,8 +1,8 @@
 {
   "name": "snoakari-aigc-skills",
   "displayName": "Snoakari AIGC Skills",
-  "description": "Modular AIGC prompting and workflow skill library covering OpenAI gpt-image-2.x (base prompting specs, character wardrobe asset workflows) and future multi-modal generative models.",
-  "version": "0.2.0",
+  "description": "Modular AIGC prompting and workflow skill library covering OpenAI gpt-image-2.x (base prompting specs, character wardrobe asset workflows), browser-based Canvas motion graphics studio, and future multi-modal generative workflows.",
+  "version": "0.3.0",
   "author": {
     "name": "Licne",
     "url": "https://github.com/Licne"
@@ -11,6 +11,6 @@
   "suggestedPrompts": [
     "用 gpt-image-2.6-sunburst 帮我写一套电商主图提示词和 API 参数",
     "设计一套无人物角色服饰概念设定板提示词（含中英双语对照）",
-    "把这段生图提示词按 gpt-image 规范优化并检查参数冲突"
+    "用 canvas-motion-studio 帮我创建一个可导出透明视频的片尾评分卡或章节标题"
   ]
 }

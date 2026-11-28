@@ -1,0 +1,75 @@
+---
+name: canvas-motion-studio
+description: >-
+  General-purpose workflow and zero-build static WebUI studio for creating,
+  managing, and exporting procedural HTML5 Canvas 2D + Web Audio motion graphics
+  and transparent video assets (VP9 Alpha WebM, green-screen WebM, standalone
+  WAV audio, and OBS Browser Source). Use whenever the user wants to generate
+  customizable video overlays (titles, lower-thirds, callouts, score cards,
+  checklists, badges, watermarks), transitions/stingers, seamless loops, or
+  longer procedural motion animations and manage them in a local browser studio.
+license: MIT
+metadata:
+  author: Licne
+  repository: https://github.com/Licne/snoakari-aigc-skills
+  version: "0.1.0"
+---
+
+# Canvas Motion Studio Skill
+
+> **Purpose**: Turn user ideas into local, zero-build, browser-editable motion graphics—ranging from single transparent video overlays to full-length procedural animations—exportable directly for video editors (DaVinci Resolve, Premiere Pro, After Effects, CapCut/剪映, OBS).
+> **Core Principle**: **Infrastructure is fixed; creativity is completely unconstrained.** This skill imposes no default aesthetic style and no mandatory animation structure (scenes may be one-shot overlays, seamless loops, stinger transitions, multi-beat explainers, or long-form procedural sequences).
+
+---
+
+## Step 1: Discovery Interview (Clarify Before Coding)
+
+Do **not** guess the user's aesthetic or pacing when details are missing. Before writing a scene module, ask concise questions covering only what is not yet specified:
+
+1. **Purpose & Editable Parameters**: What is this scene for (e.g., title card, lower-third, checklist, stinger transition, loop background, data animation, multi-scene sequence), and which fields (text, numbers, colors, toggles, presets) should be editable in the Studio inspector?
+2. **Visual Style & Exclusions**: What aesthetic direction does the user want, and what visual clichés should be explicitly **avoided**? (Consult [style-and-motion-guide.md](./references/style-and-motion-guide.md) as a neutral vocabulary menu if needed—never force a default aesthetic.)
+3. **Framing & Backdrop**: Aspect ratio (`16:9` default, `9:16` vertical, or custom), composition placement, and whether the scene uses a transparent background, translucent card/plate, or full-frame opaque canvas.
+4. **Motion Structure & Duration**: What pacing fits the scene—one-shot reveal, seamless loop, stinger wipe, multi-beat sequence, or long-form narrative—and target duration (`duration`, optional `defaultLoop`)?
+5. **Audio & NLE Target**: Whether to include procedural Web Audio SFX/music cues (and tonal character), plus any target editor notes (alpha WebM vs. green screen).
+
+Keep the interview brief (typically 1 round of 3–5 bullet questions). If the user already specified everything clearly, proceed directly to Step 2.
+
+---
+
+## Step 2: Check or Bootstrap the Studio Host
+
+Determine the target local workspace directory where the user manages their motion scenes.
+
+- **Studio Mode (Recommended Default)**:
+  1. Check if `<target-dir>/engine/studio.js` and `<target-dir>/engine/manifest.js` already exist.
+  2. If **not**, copy the entire zero-build static host template from `./assets/studio/` into `<target-dir>/`:
+     - `index.html`
+     - `engine/studio.css`
+     - `engine/studio.js`
+     - `engine/manifest.js`
+     - `scenes/demo-snoakari.js` (minimal neutral reference example)
+  3. Do **not** rewrite or modify `engine/studio.js` or `index.html` unless the user explicitly asks to extend host capabilities.
+- **Standalone Mode (Optional)**:
+  - Only when the user explicitly requests a single self-contained `.html` file without the multi-scene Studio host.
+
+---
+
+## Step 3: Implement & Register the Scene Module
+
+Read [scene-contract.md](./references/scene-contract.md) before writing code.
+
+1. Create `<target-dir>/scenes/<scene-id>.js` calling `CanvasMotionStudio.register({ meta, schema, render, scheduleAudio? })`.
+2. Let the Studio host generate all UI controls automatically from `schema`—do **not** build custom HTML/CSS form controls inside a scene module.
+3. Register `'scenes/<scene-id>.js'` in `<target-dir>/engine/manifest.js` (append to `window.CANVAS_MOTION_MANIFEST`).
+4. Preserve `file://` compatibility: wrap code in a plain browser IIFE `(() => { ... })()`—never use ES module `import`/`export` or `fetch()` for local assets, so the user can double-click `index.html` directly without a local server.
+
+---
+
+## Step 4: Pre-Delivery Quality Checklist
+
+Before reporting completion, verify:
+- [ ] **Alpha / Backdrop Intent**: Transparent scenes leave empty pixels genuinely transparent (`rgba(0,0,0,0)`); full-frame opaque scenes fill cleanly within `lib.width × lib.height`.
+- [ ] **Text Safety**: Dynamic user text uses `lib.fitFontSize(...)` or `lib.wrapText(...)` so long strings never clip or overflow.
+- [ ] **Scrubbing & Export Parity**: Prefer deterministic `t`-driven rendering using `lib.prng(seed)` instead of raw `Math.random()` so timeline scrubbing and WebM export match 1:1. (Stateful simulations are permitted if reset cleanly at `t === 0`.)
+- [ ] **Boundary Cleanliness**: Seamless loops match frame `t = 0` with `t = duration`; one-shot transparent overlays exit cleanly to `alpha = 0` before `t = duration` to prevent hard cuts.
+- [ ] **Syntax & Manifest**: Confirm zero JS syntax errors (`node --check`) and that `engine/manifest.js` includes the new scene path.
