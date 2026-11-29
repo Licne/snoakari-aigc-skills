@@ -1,6 +1,6 @@
 # Scene Module Contract & Studio API Reference
 
-Every scene in `<workspace>/scenes/<id>.js` is a plain browser script (IIFE) that registers itself with the Studio host via `window.CanvasMotionStudio.register(spec)`.
+Every scene lives in its own self-contained folder `<workspace>/scenes/<id>/scene.js` (with optional scene-specific assets in `<workspace>/scenes/<id>/assets/`) as a plain browser script (IIFE) that registers itself with the Studio host via `window.CanvasMotionStudio.register(spec)`.
 
 > **Why classic `<script>` + IIFE instead of ES Modules?**
 > Video creators frequently double-click `index.html` directly over `file://`. Classic `<script>` tags loaded sequentially from `engine/manifest.js` work with zero CORS restrictions and zero build steps.
@@ -113,20 +113,37 @@ Optional convenience helpers on `sfx`:
 
 ---
 
-## 4. Bundling User-Provided Local Images & Audio (`file://`-Safe)
+## 4. Self-Contained Scene Folders, Assets & Auto-Manifest (`file://`-Safe)
 
-When the user hands you a local image (`logo.png`) or audio file (`boom.wav` / `bgm.mp3`), convert it to a Base64 DataURL and save a tiny JS wrapper under `scenes/assets/<asset-id>.js`:
+Organize every scene in its own self-contained folder so deleting or sharing a scene is a single-folder operation:
 
-```js
-window.CanvasMotionStudio.registerAsset('brand-logo', 'data:image/png;base64,...');
+```text
+scenes/
+  <scene-id>/
+    scene.js
+    assets/           # Optional: only when bundling local images or audio
+      brand-logo.js
+      boom-sfx.js
 ```
 
-Load asset wrappers **before** the scene script in `engine/manifest.js`:
+When the user hands you a local image (`logo.png`) or audio file (`boom.wav` / `bgm.mp3`), **never** print Base64 to stdout or write it manually with `write_file`. Run the built-in zero-dependency CLI helper to convert directly from disk to disk in milliseconds:
+
+```bash
+node "<skill-dir>/scripts/bundle-asset.js" "<input-file>" "brand-logo" "<target-dir>/scenes/<scene-id>/assets/brand-logo.js"
+```
+
+Then regenerate `<target-dir>/engine/manifest.js` automatically (do **not** manually read or edit `manifest.js`):
+
+```bash
+node "<skill-dir>/scripts/sync-manifest.js" "<target-dir>"
+```
+
+`sync-manifest.js` automatically orders each scene's `assets/*.js` before its `scene.js` and keeps legacy flat `scenes/*.js` files working seamlessly:
 
 ```js
 window.CANVAS_MOTION_MANIFEST = [
-  'scenes/assets/brand-logo.js',
-  'scenes/demo-snoakari.js',
-  'scenes/my-scene.js'
+  "scenes/demo-snoakari/scene.js",
+  "scenes/my-scene/assets/brand-logo.js",
+  "scenes/my-scene/scene.js"
 ];
 ```

@@ -51,7 +51,7 @@ Determine the target local workspace directory where the user manages their moti
      - `engine/exporter.js`
      - `engine/studio.js`
      - `engine/manifest.js`
-     - `scenes/demo-snoakari.js` (minimal neutral reference example)
+     - `scenes/demo-snoakari/scene.js` (minimal neutral reference example)
   3. Do **not** rewrite or modify `engine/lib.js`, `engine/exporter.js`, `engine/studio.js`, or `index.html` unless the user explicitly asks to extend host capabilities.
 - **Standalone Mode (Optional)**:
   - Only when the user explicitly requests a single self-contained `.html` file without the multi-scene Studio host.
@@ -62,12 +62,19 @@ Determine the target local workspace directory where the user manages their moti
 
 Read [scene-contract.md](./references/scene-contract.md) before writing code. **On-demand GPU/3D reference**: only read [webgl-shader-guide.md](./references/webgl-shader-guide.md) when the scene genuinely calls for procedural 3D lighting/materials, GLSL shader effects, or high-density GPU particles (skip it for standard 2D scenes to save context).
 
-1. Create `<target-dir>/scenes/<scene-id>.js` calling `CanvasMotionStudio.register({ meta, schema, render, scheduleAudio? })`.
+1. **One Folder Per Scene (Self-Contained Layout)**: Create `<target-dir>/scenes/<scene-id>/scene.js` calling `CanvasMotionStudio.register({ meta, schema, render, scheduleAudio? })`. Any scene-specific media assets live beside it under `<target-dir>/scenes/<scene-id>/assets/`.
 2. Let the Studio host generate all UI controls automatically from `schema` (including `image`, `audio`, and `font` controls)—do **not** build custom HTML/CSS form controls inside a scene module.
 3. **Handling User-Provided Images & Audio (`file://`-Safe Rule)**:
    - **Never** load local images with `img.src = 'assets/logo.png'` (taints `<canvas>` on `file://` and crashes WebM/PNG export) and **never** load local audio with `fetch('assets/sfx.mp3')` (blocked by `file://` CORS).
-   - Instead, convert the user's local image or audio file into a Base64 DataURL and save it as a tiny JS wrapper in `<target-dir>/scenes/assets/<asset-id>.js` calling `CanvasMotionStudio.registerAsset('<asset-id>', 'data:...')`, list it in `engine/manifest.js` **before** the scene script, set `default: '<asset-id>'` on an `image` or `audio` schema field (so the user can also swap it later in the WebUI), and consume it via `lib.getImage(params.logo)` or `sfx.playAudioData(audioCtx, dest, params.bgm, ...)`.
-4. Register `'scenes/<scene-id>.js'` in `<target-dir>/engine/manifest.js` (append to `window.CANVAS_MOTION_MANIFEST`).
+   - **Never print Base64 strings to stdout or write Base64 manually with `write_file`** (wastes minutes and huge token budgets). Always run the bundled zero-dependency converter script directly from disk to disk:
+     ```bash
+     node "<skill-dir>/scripts/bundle-asset.js" "<input-file>" "<asset-key>" "<target-dir>/scenes/<scene-id>/assets/<asset-key>.js"
+     ```
+   - Then set `default: '<asset-key>'` on an `image` or `audio` schema field (so the user can also swap it later in the WebUI), and consume it via `lib.getImage(params.logo)` or `sfx.playAudioData(audioCtx, dest, params.bgm, ...)`.
+4. **Auto-Register via Script (Do NOT Manually Read/Edit `manifest.js`)**: After creating or updating a scene folder, run the zero-dependency scanner to regenerate `<target-dir>/engine/manifest.js` automatically (loads each scene's `assets/*.js` before `scene.js`, and stays 100% compatible with legacy flat `scenes/*.js` files):
+   ```bash
+   node "<skill-dir>/scripts/sync-manifest.js" "<target-dir>"
+   ```
 5. Preserve `file://` compatibility: wrap code in a plain browser IIFE `(() => { ... })()`—never use ES module `import`/`export` or `fetch()` for local assets, so the user can double-click `index.html` directly without a local server.
 
 ---

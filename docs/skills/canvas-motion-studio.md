@@ -17,7 +17,7 @@
    - 左侧集中管理你历史上生成过的所有场景模块（支持关键词搜索、分类筛选与 `★` 置顶收藏）；
    - 右侧参数面板由场景模块的声明式 `schema` 自动生成，支持文案、数值、滑块、配色、**本地图片（Logo）/ 音频读入**以及**自定义字体（`.ttf/.otf/.woff2`）加载**，修改实时生效并防抖本地记忆，支持**命名预设与 JSON 分组导入/导出**；
    - 舞台与播放区支持 **预览清晰度切换（`自动 / 50% / 100%`，导出与 OBS 模式自动满血 100%）**、**进度条任意位置拖拽续播音频**、实时音量调节与折叠式多格式导出抽屉。
-3. **增量式插件化扩展 & 省额度设计**：宿主引擎、导出器与排版/WebGL 辅助库全部固定，之后每次需要新素材，AI 只需在 `scenes/` 目录新增一个轻量独立 JS 模块并在 `engine/manifest.js` 注册一行（如你提供了本地图片或音效，AI 会自动转成 `file://` 安全的 DataURL 资产模块并绑定到面板控件）。
+3. **增量式插件化扩展 & 省额度设计**：宿主引擎、导出器与排版/WebGL 辅助库全部固定，每个场景独占一个自包含目录 `scenes/<id>/`（主体 `scene.js` + 同目录专属 `assets/`），通过内置零依赖脚本自动转码图片/音频并自动扫描生成 `engine/manifest.js`，无需 AI 手写 Base64 或反复读取修改 `manifest.js`，删除或分享单个场景只需操作一个文件夹。
 
 ---
 
@@ -41,8 +41,8 @@
 
 ## 三、你会得到什么输出？
 
-1. **首次使用**：在指定目录生成完整的零构建静态工作台（`index.html`、`engine/lib.js`、`engine/exporter.js`、`engine/studio.js`、`engine/studio.css`、`engine/manifest.js` 与极简参考示例 `scenes/demo-snoakari.js`）；
-2. **每次新增**：在 `scenes/<id>.js` 生成符合统一协议的新场景模块并自动注册到 `engine/manifest.js`，双击 `index.html` 即可实时调参并导出剪辑素材。
+1. **首次使用**：在指定目录生成完整的零构建静态工作台（`index.html`、`engine/lib.js`、`engine/exporter.js`、`engine/studio.js`、`engine/studio.css`、`engine/manifest.js` 与极简参考示例 `scenes/demo-snoakari/scene.js`）；
+2. **每次新增**：在 `scenes/<id>/scene.js` 生成符合统一协议的新场景模块（如有图片/音频资产则同目录存放于 `scenes/<id>/assets/`），并由 `sync-manifest.js` 自动刷新 `engine/manifest.js`，双击 `index.html` 即可实时调参并导出剪辑素材。
 
 ---
 
@@ -52,4 +52,4 @@
 npx skills add Licne/snoakari-aigc-skills --skill canvas-motion-studio
 ```
 
-> 内部文件说明：[`SKILL.md`](../../skills/canvas-motion-studio/SKILL.md) 为 AI 主流程指令，[`references/scene-contract.md`](../../skills/canvas-motion-studio/references/scene-contract.md) 为模块接口与 Canvas/WebAudio 原语规范，[`references/webgl-shader-guide.md`](../../skills/canvas-motion-studio/references/webgl-shader-guide.md) 为按需加载的离屏 WebGL / 程序化 3D Shader 指南，[`references/style-and-motion-guide.md`](../../skills/canvas-motion-studio/references/style-and-motion-guide.md) 为中立风格词表与动态结构参考，`assets/studio/` 为内置静态 WebUI 宿主模板。
+> 内部文件说明：[`SKILL.md`](../../skills/canvas-motion-studio/SKILL.md) 为 AI 主流程指令，[`scripts/bundle-asset.js`](../../skills/canvas-motion-studio/scripts/bundle-asset.js) 为零依赖本地图片/音频转 `file://` 安全 Base64 资产 CLI 工具，[`scripts/sync-manifest.js`](../../skills/canvas-motion-studio/scripts/sync-manifest.js) 为零依赖 `scenes/` 目录自动扫描生成 `manifest.js` 工具，[`references/scene-contract.md`](../../skills/canvas-motion-studio/references/scene-contract.md) 为模块接口与 Canvas/WebAudio 原语规范，[`references/webgl-shader-guide.md`](../../skills/canvas-motion-studio/references/webgl-shader-guide.md) 为按需加载的离屏 WebGL / 程序化 3D Shader 指南，[`references/style-and-motion-guide.md`](../../skills/canvas-motion-studio/references/style-and-motion-guide.md) 为中立风格词表与动态结构参考，`assets/studio/` 为内置静态 WebUI 宿主模板。
