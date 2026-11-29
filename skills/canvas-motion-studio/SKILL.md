@@ -32,7 +32,7 @@ Do **not** guess the user's aesthetic or pacing when details are missing. Before
 4. **Motion Structure & Duration**: What pacing fits the scene—one-shot reveal, seamless loop, stinger wipe, multi-beat sequence, or long-form narrative—and target duration (`duration`, optional `defaultLoop`)?
 5. **Audio & NLE Target**: Whether to include procedural Web Audio SFX/music cues (and tonal character), plus any target editor notes (alpha WebM vs. green screen).
 
-Keep the interview brief (typically 1 round of 3–5 bullet questions). If the user already specified everything clearly, proceed directly to Step 2.
+Keep the interview brief (typically 1 round of 3–5 bullet questions). **Fast-Track Rule**: If the user already specified everything clearly, or explicitly asks to "just build a first draft / 直接做 / 先出一版看看", skip the interview, choose clean neutral defaults, and iterate based on their visual feedback.
 
 ---
 
@@ -45,10 +45,12 @@ Determine the target local workspace directory where the user manages their moti
   2. If **not**, copy the entire zero-build static host template from `./assets/studio/` into `<target-dir>/`:
      - `index.html`
      - `engine/studio.css`
+     - `engine/lib.js`
+     - `engine/exporter.js`
      - `engine/studio.js`
      - `engine/manifest.js`
      - `scenes/demo-snoakari.js` (minimal neutral reference example)
-  3. Do **not** rewrite or modify `engine/studio.js` or `index.html` unless the user explicitly asks to extend host capabilities.
+  3. Do **not** rewrite or modify `engine/lib.js`, `engine/exporter.js`, `engine/studio.js`, or `index.html` unless the user explicitly asks to extend host capabilities.
 - **Standalone Mode (Optional)**:
   - Only when the user explicitly requests a single self-contained `.html` file without the multi-scene Studio host.
 
@@ -59,9 +61,12 @@ Determine the target local workspace directory where the user manages their moti
 Read [scene-contract.md](./references/scene-contract.md) before writing code.
 
 1. Create `<target-dir>/scenes/<scene-id>.js` calling `CanvasMotionStudio.register({ meta, schema, render, scheduleAudio? })`.
-2. Let the Studio host generate all UI controls automatically from `schema`—do **not** build custom HTML/CSS form controls inside a scene module.
-3. Register `'scenes/<scene-id>.js'` in `<target-dir>/engine/manifest.js` (append to `window.CANVAS_MOTION_MANIFEST`).
-4. Preserve `file://` compatibility: wrap code in a plain browser IIFE `(() => { ... })()`—never use ES module `import`/`export` or `fetch()` for local assets, so the user can double-click `index.html` directly without a local server.
+2. Let the Studio host generate all UI controls automatically from `schema` (including `image`, `audio`, and `font` controls)—do **not** build custom HTML/CSS form controls inside a scene module.
+3. **Handling User-Provided Images & Audio (`file://`-Safe Rule)**:
+   - **Never** load local images with `img.src = 'assets/logo.png'` (taints `<canvas>` on `file://` and crashes WebM/PNG export) and **never** load local audio with `fetch('assets/sfx.mp3')` (blocked by `file://` CORS).
+   - Instead, convert the user's local image or audio file into a Base64 DataURL and save it as a tiny JS wrapper in `<target-dir>/scenes/assets/<asset-id>.js` calling `CanvasMotionStudio.registerAsset('<asset-id>', 'data:...')`, list it in `engine/manifest.js` **before** the scene script, set `default: '<asset-id>'` on an `image` or `audio` schema field (so the user can also swap it later in the WebUI), and consume it via `lib.getImage(params.logo)` or `sfx.playAudioData(audioCtx, dest, params.bgm, ...)`.
+4. Register `'scenes/<scene-id>.js'` in `<target-dir>/engine/manifest.js` (append to `window.CANVAS_MOTION_MANIFEST`).
+5. Preserve `file://` compatibility: wrap code in a plain browser IIFE `(() => { ... })()`—never use ES module `import`/`export` or `fetch()` for local assets, so the user can double-click `index.html` directly without a local server.
 
 ---
 
@@ -72,4 +77,5 @@ Before reporting completion, verify:
 - [ ] **Text Safety**: Dynamic user text uses `lib.fitFontSize(...)` or `lib.wrapText(...)` so long strings never clip or overflow.
 - [ ] **Scrubbing & Export Parity**: Prefer deterministic `t`-driven rendering using `lib.prng(seed)` instead of raw `Math.random()` so timeline scrubbing and WebM export match 1:1. (Stateful simulations are permitted if reset cleanly at `t === 0`.)
 - [ ] **Boundary Cleanliness**: Seamless loops match frame `t = 0` with `t = duration`; one-shot transparent overlays exit cleanly to `alpha = 0` before `t = duration` to prevent hard cuts.
-- [ ] **Syntax & Manifest**: Confirm zero JS syntax errors (`node --check`) and that `engine/manifest.js` includes the new scene path.
+- [ ] **Syntax & Manifest**: Confirm zero JS syntax errors (`node --check`) and that `engine/manifest.js` includes any asset wrappers and the new scene path.
+- [ ] **Optional Visual Smoke Check**: If your environment provides a browser inspection tool, open `index.html` briefly to verify midpoint framing and text legibility; otherwise rely on static checks above.

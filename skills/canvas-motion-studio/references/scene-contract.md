@@ -39,7 +39,10 @@ Text labels in `meta` and `schema` accept either a plain string (`'Title'`) or a
         { value: 'center', label: { en: 'Center', zh: '居中' } }
       ]},
       { key: 'accent', label: { en: 'Accent', zh: '强调色' }, type: 'color', default: '#a5b4fc' },
-      { key: 'showRule', label: { en: 'Show Divider', zh: '显示分割线' }, type: 'checkbox', default: true }
+      { key: 'showRule', label: { en: 'Show Divider', zh: '显示分割线' }, type: 'checkbox', default: true },
+      { key: 'logo', label: { en: 'Logo Image', zh: 'Logo 图片' }, type: 'image', default: '' },
+      { key: 'bgm', label: { en: 'Custom Audio', zh: '自定义音效' }, type: 'audio', default: '' },
+      { key: 'fontFamily', label: { en: 'Font', zh: '字体' }, type: 'font', default: '"Inter", "PingFang SC", sans-serif' }
     ],
 
     // Required: Canvas 2D frame renderer (canvas is pre-cleared to transparent by host)
@@ -73,6 +76,8 @@ Passed as the 5th argument to `render(ctx, t, duration, params, lib)`:
 - **Typography Helpers**:
   - `lib.fitFontSize(ctx, text, maxWidth, maxSize, minSize, fontSpecFn)` — shrinks font size until `text` fits `maxWidth`.
   - `lib.wrapText(ctx, text, maxWidth)` — CJK & Latin friendly line wrapper using current `ctx.font`.
+- **Image Assets (`file://`-Safe)**:
+  - `lib.getImage(srcOrKey)` — resolves a DataURL (from a `type: 'image'` field) or a registered asset key (from `CanvasMotionStudio.registerAsset(key, dataUrl)`) and returns a cached, ready `HTMLImageElement` (or `null` while loading / empty). Never taints `<canvas>`.
 - **Dimensions & Responsive Helpers** (Studio supports switching 16:9, 4K, 9:16, 4:3, 3:4, 21:9, 1:1, and custom `W × H` live):
   - `lib.width`, `lib.height` — active canvas dimensions.
   - `lib.aspect` — `lib.width / lib.height`.
@@ -90,17 +95,25 @@ Passed as the 6th argument to `scheduleAudio(audioCtx, dest, startTime, duration
 - `sfx.whoosh(ctx, dest, { start, dur = 0.45, fromFreq = 260, toFreq = 1400, gain = 0.14, q = 1.6, color = 'pink' })` — filtered noise sweep.
 - `sfx.tick(ctx, dest, { start, freq = 640, gain = 0.07, dur = 0.035 })` — crisp short click/tick.
 - `sfx.chord(ctx, dest, freqs, start, dur, { gain = 0.1, stagger = 0.04, type = 'sine', lpFreq = 2200 })` — warm staggered multi-note chord.
+- `sfx.playAudioData(ctx, dest, srcOrKey, { start = 0, offset = 0, dur = null, gain = 1.0 })` — plays a pre-decoded DataURL audio clip (from a `type: 'audio'` schema field or `CanvasMotionStudio.registerAsset(key, dataUrl)`). Note: if a scene uses registered audio keys not bound to a `type: 'audio'` schema field, list those keys in `meta.audioAssets: ['my-sfx']` so the host pre-decodes them before live playback and offline export.
 
 > **Audio Rule**: Always schedule all audio relative to `startTime` (never `0` or `Date.now()`), and avoid referencing global `AudioContext` so `OfflineAudioContext` WAV rendering works identically to live playback.
 
 ---
 
-## 4. Registering in `engine/manifest.js`
+## 4. Bundling User-Provided Local Images & Audio (`file://`-Safe)
 
-Append the relative path of each scene script to `window.CANVAS_MOTION_MANIFEST`:
+When the user hands you a local image (`logo.png`) or audio file (`boom.wav` / `bgm.mp3`), convert it to a Base64 DataURL and save a tiny JS wrapper under `scenes/assets/<asset-id>.js`:
+
+```js
+window.CanvasMotionStudio.registerAsset('brand-logo', 'data:image/png;base64,...');
+```
+
+Load asset wrappers **before** the scene script in `engine/manifest.js`:
 
 ```js
 window.CANVAS_MOTION_MANIFEST = [
+  'scenes/assets/brand-logo.js',
   'scenes/demo-snoakari.js',
   'scenes/my-scene.js'
 ];

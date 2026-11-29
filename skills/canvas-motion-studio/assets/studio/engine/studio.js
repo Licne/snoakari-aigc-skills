@@ -1,4 +1,9 @@
+// SnoAkari Canvas Motion Studio — Host UI, State, Presets & Playback Controller
 (() => {
+  const Lib = window.StudioLib;
+  const Exp = window.StudioExporter;
+  const { clamp, lerp, invLerp, remap, ease, prng, fitFontSize, wrapText, sfx: sfxLib } = Lib;
+
   // =========================================================================
   // 1. i18n Dictionary (EN / 中文)
   // =========================================================================
@@ -41,6 +46,16 @@
       presetImportMissing: (n, names) => `Imported ${n} preset(s). Uninstalled scene(s): ${names} (saved for later).`,
       presetImportErr: 'Invalid preset JSON file.',
       noParams: 'This scene has no editable parameters.',
+      chooseImage: 'Choose',
+      chooseAudio: 'Choose',
+      loadFontFile: 'Load .ttf/.woff2',
+      clearMedia: 'Clear',
+      noImage: 'No image selected',
+      noAudio: 'No audio selected',
+      imageLoaded: 'Custom image loaded',
+      audioLoaded: 'Custom audio loaded',
+      fontLoaded: name => `Loaded font "${name}".`,
+      fontLoadErr: 'Failed to load font file.',
       exportTitle: 'Export',
       exportMore: 'More Options',
       exportLess: 'Less',
@@ -111,6 +126,16 @@
       presetImportMissing: (n, names) => `已导入 ${n} 条预设（其中含未安装场景：${names}，后续放入对应脚本后自动可用）。`,
       presetImportErr: '预设 JSON 文件格式无效。',
       noParams: '此场景无自定义参数。',
+      chooseImage: '选图',
+      chooseAudio: '选音频',
+      loadFontFile: '导入本地字体 (.ttf/.woff2)',
+      clearMedia: '清除',
+      noImage: '未选择图片',
+      noAudio: '未选择音频',
+      imageLoaded: '已载入本地图片',
+      audioLoaded: '已载入本地音频',
+      fontLoaded: name => `已载入字体「${name}」`,
+      fontLoadErr: '字体文件解析失败。',
       exportTitle: '导出素材',
       exportMore: '更多设置',
       exportLess: '收起',
@@ -165,6 +190,14 @@
     { id: 'custom', labelKey: 'resCustom', w: 0, h: 0 }
   ];
 
+  const DEFAULT_FONT_OPTIONS = [
+    { value: '"Inter", "PingFang SC", "Microsoft YaHei", sans-serif', label: { en: 'Sans-Serif (Clean)', zh: '黑体无衬线（现代简洁）' } },
+    { value: '"Songti SC", "Noto Serif SC", "STSong", "SimSun", Georgia, serif', label: { en: 'Serif (Editorial)', zh: '宋体衬线（文艺杂志）' } },
+    { value: '"KaiTi", "STKaiti", "BiauKai", serif', label: { en: 'KaiTi (Calligraphy)', zh: '楷体（书卷风）' } },
+    { value: '"JetBrains Mono", "Consolas", "Courier New", monospace', label: { en: 'Monospace (Code/HUD)', zh: '等宽字体（代码/数码）' } },
+    { value: '"Impact", "Arial Black", "Microsoft YaHei", sans-serif', label: { en: 'Heavy Display', zh: '粗体标题（冲击感）' } }
+  ];
+
   function detectInitialLang() {
     try {
       const saved = localStorage.getItem('snoakari-cms:lang');
@@ -181,183 +214,7 @@
   };
 
   // =========================================================================
-  // 2. Utility Libraries Passed to Scenes (lib & sfx)
-  // =========================================================================
-  const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
-  const lerp = (a, b, t) => a + (b - a) * t;
-  const invLerp = (a, b, v) => (a === b ? 0 : clamp((v - a) / (b - a), 0, 1));
-  const remap = (v, inMin, inMax, outMin, outMax) => lerp(outMin, outMax, invLerp(inMin, inMax, v));
-
-  const ease = {
-    linear: t => clamp(t, 0, 1),
-    outCubic: t => 1 - Math.pow(1 - clamp(t, 0, 1), 3),
-    inCubic: t => Math.pow(clamp(t, 0, 1), 3),
-    inOutCubic: t => {
-      const x = clamp(t, 0, 1);
-      return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-    },
-    outQuart: t => 1 - Math.pow(1 - clamp(t, 0, 1), 4),
-    outExpo: t => {
-      const x = clamp(t, 0, 1);
-      return x >= 1 ? 1 : 1 - Math.pow(2, -10 * x);
-    },
-    outBack: t => {
-      const c1 = 1.70158;
-      const c3 = c1 + 1;
-      const x = clamp(t, 0, 1);
-      return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
-    },
-    inOutSine: t => -(Math.cos(Math.PI * clamp(t, 0, 1)) - 1) / 2
-  };
-
-  function prng(seed) {
-    let a = seed >>> 0;
-    return function () {
-      a = (a + 0x6d2b79f5) | 0;
-      let t = Math.imul(a ^ (a >>> 15), 1 | a);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-
-  function fitFontSize(ctx, text, maxWidth, maxSize, minSize, fontSpecFn) {
-    let size = maxSize;
-    ctx.font = fontSpecFn(size);
-    while (ctx.measureText(text).width > maxWidth && size > minSize) {
-      size = Math.max(minSize, size - 2);
-      ctx.font = fontSpecFn(size);
-    }
-    return size;
-  }
-
-  function wrapText(ctx, text, maxWidth) {
-    const paragraphs = String(text || '').split('\n');
-    const lines = [];
-    for (const para of paragraphs) {
-      if (!para) {
-        lines.push('');
-        continue;
-      }
-      let current = '';
-      for (const ch of para) {
-        const next = current + ch;
-        if (ctx.measureText(next).width > maxWidth && current) {
-          lines.push(current);
-          current = ch;
-        } else {
-          current = next;
-        }
-      }
-      if (current) lines.push(current);
-    }
-    return lines;
-  }
-
-  function createNoise(ctx, dur = 1.0, color = 'pink') {
-    const sr = ctx.sampleRate;
-    const len = Math.max(1, Math.floor(sr * dur));
-    const buf = ctx.createBuffer(1, len, sr);
-    const data = buf.getChannelData(0);
-    const rand = prng(4242);
-    let b0 = 0, b1 = 0, b2 = 0;
-    for (let i = 0; i < len; i++) {
-      const white = rand() * 2 - 1;
-      if (color === 'pink') {
-        b0 = 0.997 * b0 + white * 0.029;
-        b1 = 0.985 * b1 + white * 0.032;
-        b2 = 0.950 * b2 + white * 0.048;
-        data[i] = clamp((b0 + b1 + b2 + white * 0.05) * 1.8, -1, 1);
-      } else {
-        data[i] = white;
-      }
-    }
-    return buf;
-  }
-
-  function tone(ctx, dest, opts) {
-    const {
-      freq = 440,
-      endFreq = freq,
-      start = 0,
-      dur = 0.3,
-      type = 'sine',
-      gain = 0.14,
-      attack = 0.012,
-      lpFreq = null
-    } = opts || {};
-
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, start);
-    if (endFreq !== freq) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), start + dur);
-    }
-
-    g.gain.setValueAtTime(0.0001, start);
-    g.gain.linearRampToValueAtTime(gain, start + Math.min(attack, dur * 0.4));
-    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-
-    if (lpFreq) {
-      const filt = ctx.createBiquadFilter();
-      filt.type = 'lowpass';
-      filt.frequency.setValueAtTime(lpFreq, start);
-      osc.connect(filt).connect(g).connect(dest);
-    } else {
-      osc.connect(g).connect(dest);
-    }
-
-    osc.start(start);
-    osc.stop(start + dur + 0.03);
-    return osc;
-  }
-
-  function whoosh(ctx, dest, opts) {
-    const {
-      start = 0,
-      dur = 0.45,
-      fromFreq = 260,
-      toFreq = 1400,
-      gain = 0.14,
-      q = 1.6,
-      color = 'pink'
-    } = opts || {};
-
-    const src = ctx.createBufferSource();
-    src.buffer = createNoise(ctx, dur + 0.05, color);
-    const filt = ctx.createBiquadFilter();
-    filt.type = 'bandpass';
-    filt.Q.setValueAtTime(q, start);
-    filt.frequency.setValueAtTime(fromFreq, start);
-    filt.frequency.exponentialRampToValueAtTime(Math.max(40, toFreq), start + dur * 0.85);
-
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, start);
-    g.gain.linearRampToValueAtTime(gain, start + dur * 0.35);
-    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-
-    src.connect(filt).connect(g).connect(dest);
-    src.start(start);
-    src.stop(start + dur + 0.04);
-    return src;
-  }
-
-  function sfxTick(ctx, dest, opts) {
-    const { start = 0, freq = 640, gain = 0.07, dur = 0.035 } = opts || {};
-    return tone(ctx, dest, { freq, endFreq: freq * 0.78, start, dur, type: 'triangle', gain, attack: 0.004 });
-  }
-
-  function chord(ctx, dest, freqs, start, dur, opts) {
-    const { gain = 0.1, stagger = 0.04, type = 'sine', lpFreq = 2200 } = opts || {};
-    return (freqs || []).map((f, idx) =>
-      tone(ctx, dest, { freq: f, start: start + idx * stagger, dur, type, gain, attack: 0.018, lpFreq })
-    );
-  }
-
-  const sfxLib = { createNoise, tone, whoosh, tick: sfxTick, chord };
-
-  // =========================================================================
-  // 3. Studio State & Registry
+  // 2. State, Storage & Audio Helpers
   // =========================================================================
   const registry = [];
   const state = {
@@ -394,14 +251,31 @@
     }
   }
 
-  function playSceneAudioFromZero(scene) {
+  function collectAudioDataSources(scene) {
+    const out = [];
+    if (!scene) return out;
+    for (const f of scene.schema || []) {
+      if (f.type === 'audio' && state.params[f.key]) out.push(state.params[f.key]);
+    }
+    if (Array.isArray(scene.meta && scene.meta.audioAssets)) {
+      for (const a of scene.meta.audioAssets) out.push(a);
+    }
+    return out;
+  }
+
+  async function playSceneAudioFromZero(scene) {
     stopLiveAudio();
     if (!scene || typeof scene.scheduleAudio !== 'function') return;
     if (!state.sfxEnabled || state.sfxVolume <= 0) return;
 
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!liveAudioCtx) liveAudioCtx = new AC();
-    if (liveAudioCtx.state === 'suspended') liveAudioCtx.resume();
+    if (liveAudioCtx.state === 'suspended') await liveAudioCtx.resume();
+
+    const sources = collectAudioDataSources(scene);
+    if (sources.length) {
+      await Lib.predecodeAudioForContext(liveAudioCtx, sources);
+    }
 
     const master = liveAudioCtx.createGain();
     master.gain.setValueAtTime(state.sfxVolume, liveAudioCtx.currentTime);
@@ -478,9 +352,7 @@
 
   function loadSceneMemory(scene) {
     const defaults = {};
-    for (const field of scene.schema || []) {
-      defaults[field.key] = field.default;
-    }
+    for (const field of scene.schema || []) defaults[field.key] = field.default;
     let duration = scene.meta.defaultDuration || 5.0;
     let loop = Boolean(scene.meta.defaultLoop);
     let params = { ...defaults };
@@ -505,9 +377,15 @@
   function saveParams(scene) {
     if (!scene) return;
     try {
+      // Skip storing huge DataURLs (>512KB) in localStorage to avoid quota overflow
+      const persistParams = {};
+      for (const [k, v] of Object.entries(state.params)) {
+        if (typeof v === 'string' && v.startsWith('data:') && v.length > 524288) continue;
+        persistParams[k] = v;
+      }
       localStorage.setItem(
         sceneStateKey(scene.meta.id),
-        JSON.stringify({ params: state.params, duration: state.duration, loop: state.loop })
+        JSON.stringify({ params: persistParams, duration: state.duration, loop: state.loop })
       );
     } catch (_) {}
   }
@@ -534,7 +412,7 @@
   }
 
   // =========================================================================
-  // 4. DOM & UI Rendering
+  // 3. DOM Cache, Custom Dropdowns, Toast & Modal
   // =========================================================================
   let els = {};
   let ctx = null;
@@ -595,6 +473,188 @@
     ctx = els.canvas.getContext('2d', { alpha: true });
   }
 
+  function escapeHtml(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  let openCustomSelect = null;
+  let sharedSelectMenu = null;
+
+  function ensureSharedSelectMenu() {
+    if (!sharedSelectMenu) {
+      sharedSelectMenu = document.createElement('div');
+      sharedSelectMenu.className = 'ui-select-menu';
+      sharedSelectMenu.setAttribute('role', 'listbox');
+      document.body.appendChild(sharedSelectMenu);
+    }
+    return sharedSelectMenu;
+  }
+
+  function closeAllCustomSelects() {
+    if (openCustomSelect) {
+      openCustomSelect.wrap.classList.remove('is-open');
+      openCustomSelect = null;
+    }
+    if (sharedSelectMenu) sharedSelectMenu.classList.remove('open');
+  }
+
+  function syncCustomSelect(sel) {
+    if (!sel || !sel._uiSelect) return;
+    const { trigger, labelEl } = sel._uiSelect;
+    const selectedOpt = sel.options[sel.selectedIndex];
+    labelEl.textContent = selectedOpt ? selectedOpt.textContent : '';
+    trigger.disabled = Boolean(sel.disabled);
+  }
+
+  function enhanceSelect(sel, { compact = false, inline = false } = {}) {
+    if (!sel) return;
+    if (sel._uiSelect) {
+      syncCustomSelect(sel);
+      return;
+    }
+
+    sel.classList.add('is-enhanced');
+    const wrap = document.createElement('div');
+    wrap.className = 'ui-select' + (compact ? ' ui-select-compact' : '') + (inline ? ' ui-select-inline' : '');
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'ui-select-trigger';
+
+    const labelEl = document.createElement('span');
+    labelEl.className = 'ui-select-label';
+
+    const caret = document.createElement('span');
+    caret.className = 'ui-select-caret';
+    caret.textContent = '▾';
+
+    trigger.append(labelEl, caret);
+    wrap.appendChild(trigger);
+    sel.parentNode.insertBefore(wrap, sel.nextSibling);
+
+    sel._uiSelect = { wrap, trigger, labelEl };
+    syncCustomSelect(sel);
+
+    trigger.addEventListener('click', e => {
+      e.stopPropagation();
+      if (sel.disabled) return;
+      if (openCustomSelect && openCustomSelect.sel === sel) {
+        closeAllCustomSelects();
+        return;
+      }
+      closeAllCustomSelects();
+
+      const menu = ensureSharedSelectMenu();
+      menu.innerHTML = '';
+      for (let i = 0; i < sel.options.length; i++) {
+        const opt = sel.options[i];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'ui-select-option' + (i === sel.selectedIndex ? ' selected' : '');
+        btn.innerHTML = `<span>${escapeHtml(opt.textContent)}</span><span class="ui-select-check">✓</span>`;
+        btn.addEventListener('click', ev => {
+          ev.stopPropagation();
+          sel.value = opt.value;
+          syncCustomSelect(sel);
+          closeAllCustomSelects();
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        menu.appendChild(btn);
+      }
+
+      const rect = trigger.getBoundingClientRect();
+      menu.style.minWidth = `${Math.max(150, Math.round(rect.width))}px`;
+      menu.style.left = `${Math.min(window.innerWidth - Math.max(160, rect.width) - 8, Math.max(8, rect.left))}px`;
+      menu.classList.add('open');
+
+      const menuH = menu.offsetHeight || 180;
+      const spaceBelow = window.innerHeight - rect.bottom - 10;
+      menu.style.top = spaceBelow < menuH && rect.top > menuH + 10
+        ? `${Math.max(8, rect.top - menuH - 4)}px`
+        : `${rect.bottom + 4}px`;
+
+      wrap.classList.add('is-open');
+      openCustomSelect = { sel, wrap };
+    });
+  }
+
+  let studioToastTimer = null;
+  function showToast(msg, isError = false) {
+    if (!els.studioToast) return;
+    els.studioToast.textContent = msg;
+    els.studioToast.classList.toggle('is-error', Boolean(isError));
+    els.studioToast.classList.add('show');
+    clearTimeout(studioToastTimer);
+    studioToastTimer = setTimeout(() => els.studioToast.classList.remove('show'), 2800);
+  }
+
+  function setExportMoreOpen(open) {
+    if (!els.exportMore || !els.btnToggleExportMore) return;
+    els.exportMore.classList.toggle('collapsed', !open);
+    els.btnToggleExportMore.setAttribute('aria-expanded', open ? 'true' : 'false');
+    updateExportToggleLabel();
+    try { localStorage.setItem('snoakari-cms:exportOpen', open ? '1' : '0'); } catch (_) {}
+  }
+
+  function updateExportToggleLabel() {
+    if (!els.btnToggleExportMore) return;
+    const isOpen = els.btnToggleExportMore.getAttribute('aria-expanded') === 'true';
+    const span = els.btnToggleExportMore.querySelector('[data-i18n]');
+    if (span) span.textContent = isOpen ? tr('exportLess') : tr('exportMore');
+  }
+
+  function openPresetModal(initialName = '') {
+    if (!els.presetModal || !els.presetNameInput) return;
+    els.presetNameInput.value = initialName;
+    els.presetModal.classList.remove('hidden');
+    requestAnimationFrame(() => {
+      els.presetNameInput.focus();
+      els.presetNameInput.select();
+    });
+  }
+
+  function closePresetModal() {
+    if (els.presetModal) els.presetModal.classList.add('hidden');
+  }
+
+  function confirmSavePreset() {
+    const scene = getActiveScene();
+    if (!scene) return closePresetModal();
+    const rawName = (els.presetNameInput.value || '').trim();
+    if (!rawName) {
+      els.presetNameInput.focus();
+      return;
+    }
+    const name = rawName.slice(0, 40);
+    const all = loadAllPresets();
+    const list = Array.isArray(all[scene.meta.id]) ? all[scene.meta.id] : [];
+    const entry = {
+      name,
+      params: { ...state.params },
+      duration: state.duration,
+      loop: state.loop,
+      bgMode: state.bgMode,
+      resPresetId: state.resPresetId,
+      customW: state.customW,
+      customH: state.customH
+    };
+    const idx = list.findIndex(p => p.name === name);
+    if (idx >= 0) list[idx] = entry;
+    else list.push(entry);
+    all[scene.meta.id] = list;
+    saveAllPresets(all);
+    renderPresetDropdown(scene, name);
+    closePresetModal();
+    showToast(tr('presetSaved')(name));
+  }
+
+  // =========================================================================
+  // 4. Resolution, Language, Library & Inspector
+  // =========================================================================
   function populateResPresets() {
     els.resPreset.innerHTML = '';
     for (const p of RES_PRESETS) {
@@ -660,6 +720,24 @@
     if (!state.playing) renderCurrentFrame();
   }
 
+  function getBgModeLabel() {
+    const map = tr('bgModeLabels');
+    return (map && map[state.bgMode]) || state.bgMode;
+  }
+
+  function updateExportButtonLabel() {
+    if (els.btnExportVideo) els.btnExportVideo.textContent = tr('exportVideo')(getBgModeLabel());
+  }
+
+  function applyBgMode(mode) {
+    state.bgMode = Object.prototype.hasOwnProperty.call(BG_EXPORT_FILLS, mode) ? mode : 'checker';
+    els.canvasWrapper.className = `canvas-wrapper bg-${state.bgMode}`;
+    els.bgSwitcher.querySelectorAll('.chip').forEach(c => {
+      c.classList.toggle('active', c.dataset.bg === state.bgMode);
+    });
+    updateExportButtonLabel();
+  }
+
   function applyLanguage() {
     document.documentElement.lang = currentLang === 'zh' ? 'zh-CN' : 'en';
     els.langSwitch.querySelectorAll('.lang-btn').forEach(b => {
@@ -693,14 +771,6 @@
     }
   }
 
-  function escapeHtml(s) {
-    return String(s || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
-
   function getSceneCategoryKey(o) {
     const raw = o.meta.category;
     if (raw && typeof raw === 'object') return raw.en || raw.zh || 'Scene';
@@ -721,9 +791,7 @@
     } else if (state.activeCategory === '__pinned__') {
       state.activeCategory = '__all__';
     }
-    for (const [key, label] of catMap.entries()) {
-      pills.push({ key, label });
-    }
+    for (const [key, label] of catMap.entries()) pills.push({ key, label });
 
     els.categoryBar.innerHTML = '';
     for (const p of pills) {
@@ -756,11 +824,7 @@
           (o.meta.id || '').toLowerCase().includes(q)
         );
       })
-      .sort((a, b) => {
-        const pa = state.pinnedIds.has(a.meta.id) ? 1 : 0;
-        const pb = state.pinnedIds.has(b.meta.id) ? 1 : 0;
-        return pb - pa;
-      });
+      .sort((a, b) => (state.pinnedIds.has(b.meta.id) ? 1 : 0) - (state.pinnedIds.has(a.meta.id) ? 1 : 0));
 
     els.sceneCount.textContent =
       filtered.length === registry.length ? String(registry.length) : `${filtered.length}/${registry.length}`;
@@ -786,7 +850,6 @@
       const hasAudio = typeof o.scheduleAudio === 'function';
 
       if (desc) item.title = desc;
-
       item.innerHTML = `
         <div class="scene-item-top">
           <span class="scene-item-name">${escapeHtml(name)}</span>
@@ -817,6 +880,61 @@
     }
   }
 
+  function renderPresetDropdown(scene, selectedName = '') {
+    if (!els.presetSelect || !scene) return;
+    const list = getScenePresets(scene.meta.id);
+    els.presetSelect.innerHTML = '';
+
+    const ph = document.createElement('option');
+    ph.value = '';
+    ph.textContent = tr('presetPlaceholder')(list.length);
+    els.presetSelect.appendChild(ph);
+
+    for (const p of list) {
+      const opt = document.createElement('option');
+      opt.value = p.name;
+      opt.textContent = p.name;
+      if (p.name === selectedName) opt.selected = true;
+      els.presetSelect.appendChild(opt);
+    }
+    els.btnDeletePreset.disabled = !els.presetSelect.value;
+    syncCustomSelect(els.presetSelect);
+  }
+
+  function applyPreset(scene, preset) {
+    if (!scene || !preset) return;
+    const defaults = {};
+    for (const f of scene.schema || []) defaults[f.key] = f.default;
+    state.params = { ...defaults, ...(preset.params || {}) };
+    if (typeof preset.duration === 'number') {
+      state.duration = clamp(preset.duration, scene.meta.minDuration || 0.5, scene.meta.maxDuration || 120);
+      els.durationInput.value = state.duration.toFixed(1);
+    }
+    if (typeof preset.loop === 'boolean') {
+      state.loop = preset.loop;
+      updateLoopBtn();
+    }
+    if (preset.bgMode) applyBgMode(preset.bgMode);
+    if (preset.resPresetId && !scene.meta.lockAspect) {
+      state.resPresetId = preset.resPresetId;
+      if (preset.customW) {
+        state.customW = preset.customW;
+        els.customW.value = preset.customW;
+      }
+      if (preset.customH) {
+        state.customH = preset.customH;
+        els.customH.value = preset.customH;
+      }
+      populateResPresets();
+      applyResolution();
+    }
+    saveParams(scene);
+    saveGlobalPrefs();
+    buildInspector(scene);
+    replay(true);
+  }
+
+  // Dynamic Inspector Form Builder (supports text, textarea, number, range, select, color, checkbox, image, audio, font)
   function buildInspector(scene) {
     els.inspectorForm.innerHTML = '';
     const schema = scene.schema || [];
@@ -971,252 +1089,187 @@
           });
           row.append(picker, hex);
           wrap.appendChild(row);
+        } else if (field.type === 'image') {
+          const box = document.createElement('div');
+          box.className = 'media-control';
+          const resolved = Lib.resolveAssetSrc(val);
+          let thumb;
+          if (resolved) {
+            thumb = document.createElement('img');
+            thumb.className = 'media-thumb';
+            thumb.src = resolved;
+          } else {
+            thumb = document.createElement('div');
+            thumb.className = 'media-thumb empty';
+            thumb.textContent = '🖼';
+          }
+          const info = document.createElement('div');
+          info.className = 'media-info';
+          info.textContent = resolved ? tr('imageLoaded') : tr('noImage');
+
+          const actions = document.createElement('div');
+          actions.className = 'media-actions';
+          const fileInput = document.createElement('input');
+          fileInput.type = 'file';
+          fileInput.accept = 'image/*';
+          fileInput.style.display = 'none';
+
+          const btnPick = document.createElement('button');
+          btnPick.type = 'button';
+          btnPick.className = 'btn btn-sm';
+          btnPick.textContent = tr('chooseImage');
+          btnPick.addEventListener('click', () => fileInput.click());
+
+          const btnClear = document.createElement('button');
+          btnClear.type = 'button';
+          btnClear.className = 'btn btn-sm btn-icon';
+          btnClear.textContent = '✕';
+          btnClear.title = tr('clearMedia');
+          btnClear.disabled = !val;
+          btnClear.addEventListener('click', () => {
+            state.params[field.key] = '';
+            saveParams(scene);
+            buildInspector(scene);
+            if (!state.playing) renderCurrentFrame();
+          });
+
+          fileInput.addEventListener('change', () => {
+            const file = fileInput.files && fileInput.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+              state.params[field.key] = reader.result;
+              Lib.getImage(reader.result);
+              saveParams(scene);
+              buildInspector(scene);
+              setTimeout(() => { if (!state.playing) renderCurrentFrame(); }, 60);
+            };
+            reader.readAsDataURL(file);
+          });
+
+          actions.append(btnPick, btnClear, fileInput);
+          box.append(thumb, info, actions);
+          wrap.appendChild(box);
+        } else if (field.type === 'audio') {
+          const box = document.createElement('div');
+          box.className = 'media-control';
+          const resolved = Lib.resolveAssetSrc(val);
+          const icon = document.createElement('div');
+          icon.className = 'media-thumb empty';
+          icon.textContent = resolved ? '🎵' : '🔇';
+
+          const info = document.createElement('div');
+          info.className = 'media-info';
+          info.textContent = resolved ? tr('audioLoaded') : tr('noAudio');
+
+          const actions = document.createElement('div');
+          actions.className = 'media-actions';
+          const fileInput = document.createElement('input');
+          fileInput.type = 'file';
+          fileInput.accept = 'audio/*';
+          fileInput.style.display = 'none';
+
+          const btnPick = document.createElement('button');
+          btnPick.type = 'button';
+          btnPick.className = 'btn btn-sm';
+          btnPick.textContent = tr('chooseAudio');
+          btnPick.addEventListener('click', () => fileInput.click());
+
+          const btnClear = document.createElement('button');
+          btnClear.type = 'button';
+          btnClear.className = 'btn btn-sm btn-icon';
+          btnClear.textContent = '✕';
+          btnClear.title = tr('clearMedia');
+          btnClear.disabled = !val;
+          btnClear.addEventListener('click', () => {
+            state.params[field.key] = '';
+            saveParams(scene);
+            buildInspector(scene);
+          });
+
+          fileInput.addEventListener('change', () => {
+            const file = fileInput.files && fileInput.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+              state.params[field.key] = reader.result;
+              saveParams(scene);
+              buildInspector(scene);
+              replay(true);
+            };
+            reader.readAsDataURL(file);
+          });
+
+          actions.append(btnPick, btnClear, fileInput);
+          box.append(icon, info, actions);
+          wrap.appendChild(box);
+        } else if (field.type === 'font') {
+          const box = document.createElement('div');
+          box.className = 'font-control';
+          const sel = document.createElement('select');
+          const opts = Array.isArray(field.options) && field.options.length ? field.options : DEFAULT_FONT_OPTIONS;
+          let matched = false;
+          for (const opt of opts) {
+            const o = document.createElement('option');
+            o.value = typeof opt === 'string' ? opt : opt.value;
+            o.textContent = typeof opt === 'string' ? opt : tLabel(opt.label);
+            if (o.value === String(val)) {
+              o.selected = true;
+              matched = true;
+            }
+            sel.appendChild(o);
+          }
+          if (val && !matched) {
+            const customOpt = document.createElement('option');
+            customOpt.value = String(val);
+            customOpt.textContent = String(val).replace(/['"]/g, '');
+            customOpt.selected = true;
+            sel.appendChild(customOpt);
+          }
+          sel.addEventListener('change', () => {
+            state.params[field.key] = sel.value;
+            saveParams(scene);
+            if (!state.playing) renderCurrentFrame();
+          });
+
+          const fileInput = document.createElement('input');
+          fileInput.type = 'file';
+          fileInput.accept = '.ttf,.otf,.woff,.woff2';
+          fileInput.style.display = 'none';
+
+          const btnFont = document.createElement('button');
+          btnFont.type = 'button';
+          btnFont.className = 'btn btn-sm';
+          btnFont.textContent = tr('loadFontFile');
+          btnFont.addEventListener('click', () => fileInput.click());
+
+          fileInput.addEventListener('change', async () => {
+            const file = fileInput.files && fileInput.files[0];
+            if (!file) return;
+            try {
+              const family = `Custom_${file.name.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+              const buf = await file.arrayBuffer();
+              const face = new FontFace(family, buf);
+              await face.load();
+              document.fonts.add(face);
+              state.params[field.key] = `"${family}", sans-serif`;
+              saveParams(scene);
+              buildInspector(scene);
+              showToast(tr('fontLoaded')(family));
+              if (!state.playing) renderCurrentFrame();
+            } catch (_) {
+              showToast(tr('fontLoadErr'), true);
+            }
+          });
+
+          box.append(sel, btnFont, fileInput);
+          wrap.appendChild(box);
+          enhanceSelect(sel);
         }
       }
 
       els.inspectorForm.appendChild(wrap);
     }
-  }
-
-  // =========================================================================
-  // Custom Styled Dark Dropdown (replaces OS native <select> popup)
-  // =========================================================================
-  let openCustomSelect = null;
-  let sharedSelectMenu = null;
-
-  function ensureSharedSelectMenu() {
-    if (!sharedSelectMenu) {
-      sharedSelectMenu = document.createElement('div');
-      sharedSelectMenu.className = 'ui-select-menu';
-      sharedSelectMenu.setAttribute('role', 'listbox');
-      document.body.appendChild(sharedSelectMenu);
-    }
-    return sharedSelectMenu;
-  }
-
-  function closeAllCustomSelects() {
-    if (openCustomSelect) {
-      openCustomSelect.wrap.classList.remove('is-open');
-      openCustomSelect = null;
-    }
-    if (sharedSelectMenu) sharedSelectMenu.classList.remove('open');
-  }
-
-  function syncCustomSelect(sel) {
-    if (!sel || !sel._uiSelect) return;
-    const { trigger, labelEl } = sel._uiSelect;
-    const selectedOpt = sel.options[sel.selectedIndex];
-    labelEl.textContent = selectedOpt ? selectedOpt.textContent : '';
-    trigger.disabled = Boolean(sel.disabled);
-  }
-
-  function enhanceSelect(sel, { compact = false, inline = false } = {}) {
-    if (!sel) return;
-    if (sel._uiSelect) {
-      syncCustomSelect(sel);
-      return;
-    }
-
-    sel.classList.add('is-enhanced');
-    const wrap = document.createElement('div');
-    wrap.className = 'ui-select' + (compact ? ' ui-select-compact' : '') + (inline ? ' ui-select-inline' : '');
-
-    const trigger = document.createElement('button');
-    trigger.type = 'button';
-    trigger.className = 'ui-select-trigger';
-
-    const labelEl = document.createElement('span');
-    labelEl.className = 'ui-select-label';
-
-    const caret = document.createElement('span');
-    caret.className = 'ui-select-caret';
-    caret.textContent = '▾';
-
-    trigger.append(labelEl, caret);
-    wrap.appendChild(trigger);
-    sel.parentNode.insertBefore(wrap, sel.nextSibling);
-
-    const api = { wrap, trigger, labelEl };
-    sel._uiSelect = api;
-    syncCustomSelect(sel);
-
-    trigger.addEventListener('click', e => {
-      e.stopPropagation();
-      if (sel.disabled) return;
-      if (openCustomSelect && openCustomSelect.sel === sel) {
-        closeAllCustomSelects();
-        return;
-      }
-      closeAllCustomSelects();
-
-      const menu = ensureSharedSelectMenu();
-      menu.innerHTML = '';
-      for (let i = 0; i < sel.options.length; i++) {
-        const opt = sel.options[i];
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'ui-select-option' + (i === sel.selectedIndex ? ' selected' : '');
-        btn.innerHTML = `<span>${escapeHtml(opt.textContent)}</span><span class="ui-select-check">✓</span>`;
-        btn.addEventListener('click', ev => {
-          ev.stopPropagation();
-          sel.value = opt.value;
-          syncCustomSelect(sel);
-          closeAllCustomSelects();
-          sel.dispatchEvent(new Event('change', { bubbles: true }));
-        });
-        menu.appendChild(btn);
-      }
-
-      const rect = trigger.getBoundingClientRect();
-      menu.style.minWidth = `${Math.max(150, Math.round(rect.width))}px`;
-      menu.style.left = `${Math.min(window.innerWidth - Math.max(160, rect.width) - 8, Math.max(8, rect.left))}px`;
-      menu.classList.add('open');
-
-      const menuH = menu.offsetHeight || 180;
-      const spaceBelow = window.innerHeight - rect.bottom - 10;
-      if (spaceBelow < menuH && rect.top > menuH + 10) {
-        menu.style.top = `${Math.max(8, rect.top - menuH - 4)}px`;
-      } else {
-        menu.style.top = `${rect.bottom + 4}px`;
-      }
-
-      wrap.classList.add('is-open');
-      openCustomSelect = { sel, wrap };
-    });
-  }
-
-  let studioToastTimer = null;
-  function showToast(msg, isError = false) {
-    if (!els.studioToast) return;
-    els.studioToast.textContent = msg;
-    els.studioToast.classList.toggle('is-error', Boolean(isError));
-    els.studioToast.classList.add('show');
-    clearTimeout(studioToastTimer);
-    studioToastTimer = setTimeout(() => els.studioToast.classList.remove('show'), 2600);
-  }
-
-  function setExportMoreOpen(open) {
-    if (!els.exportMore || !els.btnToggleExportMore) return;
-    els.exportMore.classList.toggle('collapsed', !open);
-    els.btnToggleExportMore.setAttribute('aria-expanded', open ? 'true' : 'false');
-    updateExportToggleLabel();
-    try { localStorage.setItem('snoakari-cms:exportOpen', open ? '1' : '0'); } catch (_) {}
-  }
-
-  function updateExportToggleLabel() {
-    if (!els.btnToggleExportMore) return;
-    const isOpen = els.btnToggleExportMore.getAttribute('aria-expanded') === 'true';
-    const span = els.btnToggleExportMore.querySelector('[data-i18n]');
-    if (span) span.textContent = isOpen ? tr('exportLess') : tr('exportMore');
-  }
-
-  function openPresetModal(initialName = '') {
-    if (!els.presetModal || !els.presetNameInput) return;
-    els.presetNameInput.value = initialName;
-    els.presetModal.classList.remove('hidden');
-    requestAnimationFrame(() => {
-      els.presetNameInput.focus();
-      els.presetNameInput.select();
-    });
-  }
-
-  function closePresetModal() {
-    if (!els.presetModal) return;
-    els.presetModal.classList.add('hidden');
-  }
-
-  function confirmSavePreset() {
-    const scene = getActiveScene();
-    if (!scene) return closePresetModal();
-    const rawName = (els.presetNameInput.value || '').trim();
-    if (!rawName) {
-      els.presetNameInput.focus();
-      return;
-    }
-    const name = rawName.slice(0, 40);
-    const all = loadAllPresets();
-    const list = Array.isArray(all[scene.meta.id]) ? all[scene.meta.id] : [];
-    const entry = {
-      name,
-      params: { ...state.params },
-      duration: state.duration,
-      loop: state.loop,
-      bgMode: state.bgMode,
-      resPresetId: state.resPresetId,
-      customW: state.customW,
-      customH: state.customH
-    };
-    const idx = list.findIndex(p => p.name === name);
-    if (idx >= 0) list[idx] = entry;
-    else list.push(entry);
-    all[scene.meta.id] = list;
-    saveAllPresets(all);
-    renderPresetDropdown(scene, name);
-    closePresetModal();
-    showToast(tr('presetSaved')(name));
-  }
-
-  function renderPresetDropdown(scene, selectedName = '') {
-    if (!els.presetSelect || !scene) return;
-    const list = getScenePresets(scene.meta.id);
-    els.presetSelect.innerHTML = '';
-
-    const ph = document.createElement('option');
-    ph.value = '';
-    ph.textContent = tr('presetPlaceholder')(list.length);
-    els.presetSelect.appendChild(ph);
-
-    for (const p of list) {
-      const opt = document.createElement('option');
-      opt.value = p.name;
-      opt.textContent = p.name;
-      if (p.name === selectedName) opt.selected = true;
-      els.presetSelect.appendChild(opt);
-    }
-    els.btnDeletePreset.disabled = !els.presetSelect.value;
-    syncCustomSelect(els.presetSelect);
-  }
-
-  function applyBgMode(mode) {
-    state.bgMode = BG_EXPORT_FILLS.hasOwnProperty(mode) ? mode : 'checker';
-    els.canvasWrapper.className = `canvas-wrapper bg-${state.bgMode}`;
-    els.bgSwitcher.querySelectorAll('.chip').forEach(c => {
-      c.classList.toggle('active', c.dataset.bg === state.bgMode);
-    });
-    updateExportButtonLabel();
-  }
-
-  function applyPreset(scene, preset) {
-    if (!scene || !preset) return;
-    const defaults = {};
-    for (const f of scene.schema || []) defaults[f.key] = f.default;
-    state.params = { ...defaults, ...(preset.params || {}) };
-    if (typeof preset.duration === 'number') {
-      state.duration = clamp(preset.duration, scene.meta.minDuration || 0.5, scene.meta.maxDuration || 120);
-      els.durationInput.value = state.duration.toFixed(1);
-    }
-    if (typeof preset.loop === 'boolean') {
-      state.loop = preset.loop;
-      updateLoopBtn();
-    }
-    if (preset.bgMode) applyBgMode(preset.bgMode);
-    if (preset.resPresetId && !scene.meta.lockAspect) {
-      state.resPresetId = preset.resPresetId;
-      if (preset.customW) {
-        state.customW = preset.customW;
-        els.customW.value = preset.customW;
-      }
-      if (preset.customH) {
-        state.customH = preset.customH;
-        els.customH.value = preset.customH;
-      }
-      populateResPresets();
-      applyResolution();
-    }
-    saveParams(scene);
-    saveGlobalPrefs();
-    buildInspector(scene);
-    replay(true);
   }
 
   function selectScene(id, playAudio = false) {
@@ -1249,6 +1302,9 @@
     replay(playAudio);
   }
 
+  // =========================================================================
+  // 5. Render & Playback Loop
+  // =========================================================================
   function renderCurrentFrame() {
     const scene = getActiveScene();
     if (!scene) return;
@@ -1274,7 +1330,8 @@
       ease,
       prng,
       fitFontSize,
-      wrapText
+      wrapText,
+      getImage: Lib.getImage
     };
 
     ctx.save();
@@ -1346,611 +1403,19 @@
   }
 
   // =========================================================================
-  // 5. Export: Transparent WebM, Green Screen WebM, Standalone WAV
+  // 6. Export Orchestration (delegates encoding to StudioExporter)
   // =========================================================================
-  function pickWebmMime(preferred = 'vp8') {
-    const vp8First = [
-      'video/webm;codecs=vp8,opus',
-      'video/webm;codecs=vp9,opus',
-      'video/webm;codecs=vp8',
-      'video/webm;codecs=vp9',
-      'video/webm'
-    ];
-    const vp9First = [
-      'video/webm;codecs=vp9,opus',
-      'video/webm;codecs=vp8,opus',
-      'video/webm;codecs=vp9',
-      'video/webm;codecs=vp8',
-      'video/webm'
-    ];
-    const list = preferred === 'vp9' ? vp9First : vp8First;
-    for (const m of list) {
-      if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m;
-    }
-    return '';
-  }
-
-  // Zero-dependency uncompressed ZIP (STORE) builder for 60fps PNG sequences
-  const CRC32_TABLE = (() => {
-    const t = new Uint32Array(256);
-    for (let i = 0; i < 256; i++) {
-      let c = i;
-      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-      t[i] = c >>> 0;
-    }
-    return t;
-  })();
-
-  function crc32(bytes) {
-    let c = 0xffffffff;
-    for (let i = 0; i < bytes.length; i++) c = CRC32_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
-    return (c ^ 0xffffffff) >>> 0;
-  }
-
-  function buildZipBlob(files) {
-    const encoder = new TextEncoder();
-    const localParts = [];
-    const centralParts = [];
-    let offset = 0;
-
-    for (const f of files) {
-      const nameBytes = encoder.encode(f.name);
-      const data = f.data;
-      const crc = crc32(data);
-      const size = data.length;
-
-      const local = new Uint8Array(30 + nameBytes.length);
-      const lv = new DataView(local.buffer);
-      lv.setUint32(0, 0x04034b50, true);
-      lv.setUint16(4, 20, true);
-      lv.setUint16(6, 0, true);
-      lv.setUint16(8, 0, true); // STORE
-      lv.setUint16(10, 0, true);
-      lv.setUint16(12, 0, true);
-      lv.setUint32(14, crc, true);
-      lv.setUint32(18, size, true);
-      lv.setUint32(22, size, true);
-      lv.setUint16(26, nameBytes.length, true);
-      lv.setUint16(28, 0, true);
-      local.set(nameBytes, 30);
-      localParts.push(local, data);
-
-      const central = new Uint8Array(46 + nameBytes.length);
-      const cv = new DataView(central.buffer);
-      cv.setUint32(0, 0x02014b50, true);
-      cv.setUint16(4, 20, true);
-      cv.setUint16(6, 20, true);
-      cv.setUint16(8, 0, true);
-      cv.setUint16(10, 0, true);
-      cv.setUint16(12, 0, true);
-      cv.setUint16(14, 0, true);
-      cv.setUint32(16, crc, true);
-      cv.setUint32(20, size, true);
-      cv.setUint32(24, size, true);
-      cv.setUint16(28, nameBytes.length, true);
-      cv.setUint16(30, 0, true);
-      cv.setUint16(32, 0, true);
-      cv.setUint16(34, 0, true);
-      cv.setUint16(36, 0, true);
-      cv.setUint32(38, 0, true);
-      cv.setUint32(42, offset, true);
-      central.set(nameBytes, 46);
-      centralParts.push(central);
-
-      offset += local.length + size;
-    }
-
-    const centralSize = centralParts.reduce((s, a) => s + a.length, 0);
-    const eocd = new Uint8Array(22);
-    const ev = new DataView(eocd.buffer);
-    ev.setUint32(0, 0x06054b50, true);
-    ev.setUint16(4, 0, true);
-    ev.setUint16(6, 0, true);
-    ev.setUint16(8, files.length, true);
-    ev.setUint16(10, files.length, true);
-    ev.setUint32(12, centralSize, true);
-    ev.setUint32(16, offset, true);
-    ev.setUint16(20, 0, true);
-
-    return new Blob([...localParts, ...centralParts, eocd], { type: 'application/zip' });
-  }
-
-  function downloadBlob(blob, filename) {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => {
-      a.remove();
-      URL.revokeObjectURL(url);
-    }, 1200);
-  }
-
-  function audioBufferToWav(buffer) {
-    const numCh = buffer.numberOfChannels;
-    const length = buffer.length * numCh * 2 + 44;
-    const ab = new ArrayBuffer(length);
-    const view = new DataView(ab);
-    const channels = Array.from({ length: numCh }, (_, i) => buffer.getChannelData(i));
-    let pos = 0;
-    const u16 = d => { view.setUint16(pos, d, true); pos += 2; };
-    const u32 = d => { view.setUint32(pos, d, true); pos += 4; };
-
-    u32(0x46464952); u32(length - 8); u32(0x45564157);
-    u32(0x20746d66); u32(16); u16(1); u16(numCh);
-    u32(buffer.sampleRate); u32(buffer.sampleRate * 2 * numCh);
-    u16(numCh * 2); u16(16); u32(0x61746164); u32(length - pos - 4);
-
-    for (let i = 0; i < buffer.length; i++) {
-      for (let ch = 0; ch < numCh; ch++) {
-        const s = clamp(channels[ch][i], -1, 1);
-        view.setInt16(pos, s < 0 ? s * 0x8000 : s * 0x7fff, true);
-        pos += 2;
-      }
-    }
-    return new Blob([ab], { type: 'audio/wav' });
-  }
-
   async function exportWav() {
     const scene = getActiveScene();
     if (!scene || typeof scene.scheduleAudio !== 'function') return;
-    const sr = 48000;
-    const offline = new OfflineAudioContext(2, Math.ceil(sr * state.duration), sr);
-    const master = offline.createGain();
-    master.gain.setValueAtTime(state.sfxVolume, 0);
-    master.connect(offline.destination);
-    scene.scheduleAudio(offline, master, 0.01, state.duration, { ...state.params }, sfxLib);
-    const rendered = await offline.startRendering();
-    downloadBlob(audioBufferToWav(rendered), `${scene.meta.id}_audio.wav`);
-  }
-
-  function getBgModeLabel() {
-    const map = tr('bgModeLabels');
-    return (map && map[state.bgMode]) || state.bgMode;
-  }
-
-  function updateExportButtonLabel() {
-    if (!els.btnExportVideo) return;
-    els.btnExportVideo.textContent = tr('exportVideo')(getBgModeLabel());
-  }
-
-  // =========================================================================
-  // Offline 60fps CFR WebM Muxer & WebCodecs Encoder (Zero Dropped Frames)
-  // =========================================================================
-  function ebmlVint(size) {
-    if (size < 0x7f) return new Uint8Array([0x80 | size]);
-    if (size < 0x3fff) return new Uint8Array([0x40 | (size >> 8), size & 0xff]);
-    if (size < 0x1fffff) return new Uint8Array([0x20 | (size >> 16), (size >> 8) & 0xff, size & 0xff]);
-    if (size < 0x0fffffff) {
-      return new Uint8Array([0x10 | (size >>> 24), (size >>> 16) & 0xff, (size >>> 8) & 0xff, size & 0xff]);
-    }
-    const out = new Uint8Array(8);
-    out[0] = 0x01;
-    let v = BigInt(size);
-    for (let i = 7; i >= 1; i--) {
-      out[i] = Number(v & 0xffn);
-      v >>= 8n;
-    }
-    return out;
-  }
-
-  function ebmlIdBytes(id) {
-    if (id < 0x100) return new Uint8Array([id]);
-    if (id < 0x10000) return new Uint8Array([(id >> 8) & 0xff, id & 0xff]);
-    if (id < 0x1000000) return new Uint8Array([(id >> 16) & 0xff, (id >> 8) & 0xff, id & 0xff]);
-    return new Uint8Array([(id >>> 24) & 0xff, (id >>> 16) & 0xff, (id >>> 8) & 0xff, id & 0xff]);
-  }
-
-  function concatU8(parts) {
-    let total = 0;
-    for (const p of parts) total += p.length;
-    const out = new Uint8Array(total);
-    let offset = 0;
-    for (const p of parts) {
-      out.set(p, offset);
-      offset += p.length;
-    }
-    return out;
-  }
-
-  function ebmlEl(id, payload) {
-    const body = Array.isArray(payload) ? concatU8(payload) : payload;
-    return concatU8([ebmlIdBytes(id), ebmlVint(body.length), body]);
-  }
-
-  function ebmlUint(id, val) {
-    const bytes = [];
-    let v = val;
-    do {
-      bytes.unshift(v & 0xff);
-      v = Math.floor(v / 256);
-    } while (v > 0);
-    return ebmlEl(id, new Uint8Array(bytes));
-  }
-
-  function ebmlSint(id, val) {
-    if (val >= -128 && val <= 127) return ebmlEl(id, new Uint8Array([val & 0xff]));
-    const buf = new ArrayBuffer(2);
-    new DataView(buf).setInt16(0, val, false);
-    return ebmlEl(id, new Uint8Array(buf));
-  }
-
-  function ebmlFloat64(id, val) {
-    const buf = new ArrayBuffer(8);
-    new DataView(buf).setFloat64(0, val, false);
-    return ebmlEl(id, new Uint8Array(buf));
-  }
-
-  function ebmlStr(id, str) {
-    return ebmlEl(id, new TextEncoder().encode(str));
-  }
-
-  function muxWebm({ width, height, fps, durationSec, codecId, hasAlpha, videoFrames, audioPackets }) {
-    const ebmlHeader = ebmlEl(0x1a45dfa3, [
-      ebmlUint(0x4286, 1),
-      ebmlUint(0x42f7, 1),
-      ebmlUint(0x42f2, 4),
-      ebmlUint(0x42f3, 8),
-      ebmlStr(0x4282, 'webm'),
-      ebmlUint(0x4287, 4),
-      ebmlUint(0x4285, 2)
-    ]);
-
-    const info = ebmlEl(0x1549a966, [
-      ebmlUint(0x2ad7b1, 1000000), // 1ms timecode scale
-      ebmlStr(0x4d80, 'SnoAkariStudio'),
-      ebmlStr(0x5741, 'SnoAkariStudio'),
-      ebmlFloat64(0x4489, durationSec * 1000)
-    ]);
-
-    const videoProps = [
-      ebmlUint(0xb0, width),
-      ebmlUint(0xba, height)
-    ];
-    if (hasAlpha) videoProps.push(ebmlUint(0x53c0, 1)); // AlphaMode = 1
-
-    const trackEntries = [
-      ebmlEl(0xae, [
-        ebmlUint(0xd7, 1),
-        ebmlUint(0x73c5, 1),
-        ebmlUint(0x83, 1),
-        ebmlStr(0x86, codecId),
-        ebmlUint(0x23e383, Math.round(1e9 / fps)),
-        ebmlEl(0xe0, videoProps)
-      ])
-    ];
-
-    const hasAudioTrack = Array.isArray(audioPackets) && audioPackets.length > 0;
-    if (hasAudioTrack) {
-      // Standard 19-byte OpusHead (v1, 2ch, pre-skip 312, 48kHz)
-      const opusHead = new Uint8Array([
-        0x4f, 0x70, 0x75, 0x73, 0x48, 0x65, 0x61, 0x64,
-        0x01, 0x02, 0x38, 0x01, 0x80, 0xbb, 0x00, 0x00,
-        0x00, 0x00, 0x00
-      ]);
-      trackEntries.push(
-        ebmlEl(0xae, [
-          ebmlUint(0xd7, 2),
-          ebmlUint(0x73c5, 2),
-          ebmlUint(0x83, 2),
-          ebmlStr(0x86, 'A_OPUS'),
-          ebmlEl(0x63a2, opusHead),
-          ebmlUint(0x56aa, 6500000),
-          ebmlUint(0x56bb, 80000000),
-          ebmlEl(0xe1, [
-            ebmlFloat64(0xb5, 48000),
-            ebmlUint(0x9f, 2)
-          ])
-        ])
-      );
-    }
-
-    const tracksEl = ebmlEl(0x1654ae6b, trackEntries);
-
-    // Merge and sort video frames + audio packets by timestamp (ms)
-    const items = [];
-    for (const vf of videoFrames) items.push({ kind: 'v', timeMs: vf.timeMs, frame: vf });
-    if (hasAudioTrack) {
-      for (const ap of audioPackets) items.push({ kind: 'a', timeMs: ap.timeMs, pkt: ap });
-    }
-    items.sort((a, b) => a.timeMs - b.timeMs || (a.kind === 'v' ? -1 : 1));
-
-    const clusters = [];
-    let curClusterTime = 0;
-    let curBlocks = [];
-    let prevVideoTimeMs = 0;
-
-    const flushCluster = () => {
-      if (!curBlocks.length) return;
-      clusters.push(ebmlEl(0x1f43b675, [ebmlUint(0xe7, curClusterTime), ...curBlocks]));
-      curBlocks = [];
-    };
-
-    for (const it of items) {
-      if (it.kind === 'v') {
-        const vf = it.frame;
-        if (curBlocks.length > 0 && (vf.isKey || vf.timeMs - curClusterTime > 2000)) {
-          flushCluster();
-          curClusterTime = vf.timeMs;
-        } else if (curBlocks.length === 0) {
-          curClusterTime = vf.timeMs;
-        }
-        const rel = clamp(vf.timeMs - curClusterTime, -32768, 32767);
-        const hdr = new Uint8Array(4);
-        hdr[0] = 0x81; // track 1
-        new DataView(hdr.buffer).setInt16(1, rel, false);
-        hdr[3] = hasAlpha ? 0x00 : (vf.isKey ? 0x80 : 0x00);
-
-        if (hasAlpha && vf.alphaData) {
-          const blockData = concatU8([hdr, vf.data]);
-          const blockMore = ebmlEl(0xa6, [
-            ebmlUint(0xee, 1),
-            ebmlEl(0xa5, vf.alphaData)
-          ]);
-          const bgParts = [
-            ebmlEl(0xa1, blockData),
-            ebmlEl(0x75a1, [blockMore])
-          ];
-          if (!vf.isKey) {
-            bgParts.push(ebmlSint(0xfb, Math.min(-1, prevVideoTimeMs - vf.timeMs)));
-          }
-          curBlocks.push(ebmlEl(0xa0, bgParts));
-        } else {
-          curBlocks.push(ebmlEl(0xa3, concatU8([hdr, vf.data])));
-        }
-        prevVideoTimeMs = vf.timeMs;
-      } else {
-        const ap = it.pkt;
-        if (curBlocks.length === 0) curClusterTime = ap.timeMs;
-        const rel = clamp(ap.timeMs - curClusterTime, -32768, 32767);
-        const hdr = new Uint8Array(4);
-        hdr[0] = 0x82; // track 2
-        new DataView(hdr.buffer).setInt16(1, rel, false);
-        hdr[3] = 0x80;
-        curBlocks.push(ebmlEl(0xa3, concatU8([hdr, ap.data])));
-      }
-    }
-    flushCluster();
-
-    const segment = ebmlEl(0x18538067, [info, tracksEl, ...clusters]);
-    return new Blob([ebmlHeader, segment], { type: 'video/webm' });
-  }
-
-  async function encodeOpusOffline(scene, duration) {
-    if (typeof AudioEncoder === 'undefined' || typeof AudioData === 'undefined') return [];
-    const sr = 48000;
-    const support = await AudioEncoder.isConfigSupported({
-      codec: 'opus',
-      sampleRate: sr,
-      numberOfChannels: 2,
-      bitrate: 192000
+    const rendered = await Exp.renderAudioOffline({
+      scene,
+      duration: state.duration,
+      params: state.params,
+      volume: state.sfxVolume,
+      audioDataSources: collectAudioDataSources(scene)
     });
-    if (!support || !support.supported) return [];
-
-    const offline = new OfflineAudioContext(2, Math.ceil(sr * duration), sr);
-    const master = offline.createGain();
-    master.gain.setValueAtTime(state.sfxVolume, 0);
-    master.connect(offline.destination);
-    scene.scheduleAudio(offline, master, 0.01, duration, { ...state.params }, sfxLib);
-    const rendered = await offline.startRendering();
-
-    const packets = [];
-    const encoder = new AudioEncoder({
-      output: chunk => {
-        const data = new Uint8Array(chunk.byteLength);
-        chunk.copyTo(data);
-        packets.push({ timeMs: Math.round(chunk.timestamp / 1000), data });
-      },
-      error: err => console.warn('[CanvasMotionStudio] AudioEncoder error:', err)
-    });
-    encoder.configure({ codec: 'opus', sampleRate: sr, numberOfChannels: 2, bitrate: 192000 });
-
-    const left = rendered.getChannelData(0);
-    const right = rendered.numberOfChannels > 1 ? rendered.getChannelData(1) : left;
-    const frameSize = 960; // 20ms at 48kHz
-    for (let offset = 0; offset < rendered.length; offset += frameSize) {
-      const count = Math.min(frameSize, rendered.length - offset);
-      const planar = new Float32Array(count * 2);
-      planar.set(left.subarray(offset, offset + count), 0);
-      planar.set(right.subarray(offset, offset + count), count);
-      const ad = new AudioData({
-        format: 'f32-planar',
-        sampleRate: sr,
-        numberOfFrames: count,
-        numberOfChannels: 2,
-        timestamp: Math.round((offset / sr) * 1e6),
-        data: planar
-      });
-      encoder.encode(ad);
-      ad.close();
-    }
-
-    await encoder.flush();
-    encoder.close();
-    return packets;
-  }
-
-  async function encodeWebmOffline({ scene, mode, modeLabel, preferredCodec }) {
-    if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null;
-
-    const fps = 60;
-    const totalFrames = Math.max(1, Math.round(state.duration * fps));
-    const hasAlpha = mode === 'checker';
-    const w = els.canvas.width;
-    const h = els.canvas.height;
-    const bitrate = Math.min(20_000_000, Math.max(4_000_000, Math.round(w * h * 8)));
-
-    const codecCandidates = preferredCodec === 'vp9'
-      ? [{ webcodecs: 'vp09.00.41.08', matroska: 'V_VP9' }, { webcodecs: 'vp8', matroska: 'V_VP8' }]
-      : [{ webcodecs: 'vp8', matroska: 'V_VP8' }, { webcodecs: 'vp09.00.41.08', matroska: 'V_VP9' }];
-
-    let chosen = null;
-    for (const c of codecCandidates) {
-      try {
-        const res = await VideoEncoder.isConfigSupported({
-          codec: c.webcodecs,
-          width: w,
-          height: h,
-          framerate: fps,
-          bitrate
-        });
-        if (res && res.supported) {
-          chosen = c;
-          break;
-        }
-      } catch (_) {}
-    }
-    if (!chosen) return null;
-
-    const rgbChunks = [];
-    const alphaChunks = [];
-    const rgbEncoder = new VideoEncoder({
-      output: chunk => {
-        const data = new Uint8Array(chunk.byteLength);
-        chunk.copyTo(data);
-        rgbChunks.push({ timeMs: Math.round(chunk.timestamp / 1000), isKey: chunk.type === 'key', data });
-      },
-      error: err => console.error('[CanvasMotionStudio] RGB VideoEncoder error:', err)
-    });
-    rgbEncoder.configure({ codec: chosen.webcodecs, width: w, height: h, framerate: fps, bitrate });
-
-    let alphaEncoder = null;
-    if (hasAlpha) {
-      alphaEncoder = new VideoEncoder({
-        output: chunk => {
-          const data = new Uint8Array(chunk.byteLength);
-          chunk.copyTo(data);
-          alphaChunks.push({ timeMs: Math.round(chunk.timestamp / 1000), isKey: chunk.type === 'key', data });
-        },
-        error: err => console.error('[CanvasMotionStudio] Alpha VideoEncoder error:', err)
-      });
-      alphaEncoder.configure({ codec: chosen.webcodecs, width: w, height: h, framerate: fps, bitrate: Math.round(bitrate * 0.5) });
-    }
-
-    const srcCanvas = document.createElement('canvas');
-    srcCanvas.width = w;
-    srcCanvas.height = h;
-    const srcCtx = srcCanvas.getContext('2d', { alpha: true, willReadFrequently: true });
-
-    let rgbCanvas = srcCanvas;
-    let rgbCtx = srcCtx;
-    let alphaCanvas = null;
-    let alphaCtx = null;
-    let rgbImg = null;
-    let alphaImg = null;
-    if (hasAlpha) {
-      rgbCanvas = document.createElement('canvas');
-      rgbCanvas.width = w;
-      rgbCanvas.height = h;
-      rgbCtx = rgbCanvas.getContext('2d', { alpha: false });
-      rgbImg = rgbCtx.createImageData(w, h);
-
-      alphaCanvas = document.createElement('canvas');
-      alphaCanvas.width = w;
-      alphaCanvas.height = h;
-      alphaCtx = alphaCanvas.getContext('2d', { alpha: false });
-      alphaImg = alphaCtx.createImageData(w, h);
-    }
-
-    const frameDurUs = Math.round(1e6 / fps);
-
-    for (let i = 0; i < totalFrames; i++) {
-      state.currentTime = i / fps;
-      renderCurrentFrame();
-      updateTimelineUI();
-
-      srcCtx.clearRect(0, 0, w, h);
-      srcCtx.drawImage(els.canvas, 0, 0);
-
-      const tsUs = Math.round((i * 1e6) / fps);
-      const isKey = i % 60 === 0;
-
-      if (hasAlpha) {
-        const raw = srcCtx.getImageData(0, 0, w, h).data;
-        const rOut = rgbImg.data;
-        const aOut = alphaImg.data;
-        for (let p = 0; p < raw.length; p += 4) {
-          const a = raw[p + 3];
-          if (a > 0) {
-            rOut[p] = raw[p];
-            rOut[p + 1] = raw[p + 1];
-            rOut[p + 2] = raw[p + 2];
-          } else {
-            rOut[p] = 0;
-            rOut[p + 1] = 0;
-            rOut[p + 2] = 0;
-          }
-          rOut[p + 3] = 255;
-          aOut[p] = a;
-          aOut[p + 1] = a;
-          aOut[p + 2] = a;
-          aOut[p + 3] = 255;
-        }
-        rgbCtx.putImageData(rgbImg, 0, 0);
-        alphaCtx.putImageData(alphaImg, 0, 0);
-
-        const rf = new VideoFrame(rgbCanvas, { timestamp: tsUs, duration: frameDurUs });
-        const af = new VideoFrame(alphaCanvas, { timestamp: tsUs, duration: frameDurUs });
-        rgbEncoder.encode(rf, { keyFrame: isKey });
-        alphaEncoder.encode(af, { keyFrame: isKey });
-        rf.close();
-        af.close();
-      } else {
-        const rf = new VideoFrame(srcCanvas, { timestamp: tsUs, duration: frameDurUs });
-        rgbEncoder.encode(rf, { keyFrame: isKey });
-        rf.close();
-      }
-
-      while (rgbEncoder.encodeQueueSize > 8 || (alphaEncoder && alphaEncoder.encodeQueueSize > 8)) {
-        await new Promise(resolve => setTimeout(resolve, 4));
-      }
-
-      if (i % 4 === 0 || i === totalFrames - 1) {
-        els.recText.textContent = tr('recOffline')(modeLabel, i + 1, totalFrames);
-        await new Promise(resolve => setTimeout(resolve, 0));
-      }
-    }
-
-    state.currentTime = state.duration;
-    updateTimelineUI();
-
-    els.recText.textContent = tr('recMuxing');
-    await rgbEncoder.flush();
-    rgbEncoder.close();
-    if (alphaEncoder) {
-      await alphaEncoder.flush();
-      alphaEncoder.close();
-    }
-
-    const videoFrames = rgbChunks.map((rc, idx) => ({
-      timeMs: rc.timeMs,
-      isKey: rc.isKey,
-      data: rc.data,
-      alphaData: hasAlpha && alphaChunks[idx] ? alphaChunks[idx].data : null
-    }));
-
-    let audioPackets = [];
-    const hasAudio = typeof scene.scheduleAudio === 'function';
-    if (hasAudio && state.sfxEnabled && state.sfxVolume > 0) {
-      try {
-        audioPackets = await encodeOpusOffline(scene, state.duration);
-      } catch (err) {
-        console.warn('[CanvasMotionStudio] Offline Opus skipped:', err);
-      }
-    }
-
-    return muxWebm({
-      width: w,
-      height: h,
-      fps,
-      durationSec: state.duration,
-      codecId: chosen.matroska,
-      hasAlpha,
-      videoFrames,
-      audioPackets
-    });
+    Exp.downloadBlob(Exp.audioBufferToWav(rendered), `${scene.meta.id}_audio.wav`);
   }
 
   async function exportWebm() {
@@ -1970,19 +1435,44 @@
 
     try {
       state.exportBgFill = BG_EXPORT_FILLS[mode] ?? null;
+      const audioDataSources = collectAudioDataSources(scene);
 
-      // 1. Prefer True Offline 60fps CFR WebCodecs Encoder (zero dropped frames)
-      const offlineBlob = await encodeWebmOffline({ scene, mode, modeLabel, preferredCodec });
+      // 1. Prefer True Offline 60fps CFR WebCodecs Encoder
+      const offlineBlob = await Exp.encodeWebmOffline({
+        canvas: els.canvas,
+        scene,
+        duration: state.duration,
+        params: state.params,
+        hasAlpha: mode === 'checker',
+        preferredCodec,
+        includeAudio: state.sfxEnabled,
+        volume: state.sfxVolume,
+        audioDataSources,
+        renderAtTime: t => {
+          state.currentTime = t;
+          renderCurrentFrame();
+          updateTimelineUI();
+        },
+        onProgress: (cur, tot) => {
+          els.recText.textContent = tr('recOffline')(modeLabel, cur, tot);
+        },
+        onMuxing: () => {
+          state.currentTime = state.duration;
+          updateTimelineUI();
+          els.recText.textContent = tr('recMuxing');
+        }
+      });
+
       if (offlineBlob) {
         const suffix = mode === 'checker' ? 'alpha' : mode;
-        downloadBlob(offlineBlob, `${scene.meta.id}_${suffix}.webm`);
+        Exp.downloadBlob(offlineBlob, `${scene.meta.id}_${suffix}.webm`);
         return;
       }
 
-      // 2. Fallback to real-time MediaRecorder only if WebCodecs is unavailable
-      const mimeType = pickWebmMime(preferredCodec);
+      // 2. Fallback to MediaRecorder if WebCodecs is unavailable
+      const mimeType = Exp.pickWebmMime(preferredCodec);
       if (!mimeType) {
-        alert(tr('errNoRecorder'));
+        showToast(tr('errNoRecorder'), true);
         return;
       }
 
@@ -1993,11 +1483,8 @@
       const stream = els.canvas.captureStream(0);
       const videoTrack = stream.getVideoTracks()[0];
       const tracks = [videoTrack];
-
       const pushVideoFrame = () => {
-        if (videoTrack && typeof videoTrack.requestFrame === 'function') {
-          videoTrack.requestFrame();
-        }
+        if (videoTrack && typeof videoTrack.requestFrame === 'function') videoTrack.requestFrame();
       };
 
       let exportAudioCtx = null;
@@ -2005,6 +1492,7 @@
       if (hasAudio && state.sfxEnabled && state.sfxVolume > 0 && mimeType.includes('opus')) {
         const AC = window.AudioContext || window.webkitAudioContext;
         exportAudioCtx = new AC();
+        await Lib.predecodeAudioForContext(exportAudioCtx, audioDataSources);
         const dest = exportAudioCtx.createMediaStreamDestination();
         const master = exportAudioCtx.createGain();
         master.gain.setValueAtTime(state.sfxVolume, exportAudioCtx.currentTime);
@@ -2044,18 +1532,14 @@
           pushVideoFrame();
           updateTimelineUI();
           els.recText.textContent = tr('recVideo')(modeLabel, state.currentTime.toFixed(1), state.duration.toFixed(1));
-          if (sinceStart - warmupMs < durMs + 60) {
-            requestAnimationFrame(step);
-          } else {
-            resolve();
-          }
+          if (sinceStart - warmupMs < durMs + 60) requestAnimationFrame(step);
+          else resolve();
         }
         requestAnimationFrame(step);
       });
 
       state.currentTime = state.duration;
       updateTimelineUI();
-
       recorder.stop();
       await done;
       if (exportAudioCtx) {
@@ -2064,10 +1548,10 @@
 
       const blob = new Blob(chunks, { type: mimeType });
       const suffix = mode === 'checker' ? 'alpha' : mode;
-      downloadBlob(blob, `${scene.meta.id}_${suffix}.webm`);
+      Exp.downloadBlob(blob, `${scene.meta.id}_${suffix}.webm`);
     } catch (err) {
       console.error(err);
-      alert(tr('errExportFail') + (err && err.message ? err.message : err));
+      showToast(tr('errExportFail') + (err && err.message ? err.message : err), true);
     } finally {
       state.exportBgFill = null;
       state.isExporting = false;
@@ -2097,7 +1581,6 @@
 
     try {
       state.exportBgFill = BG_EXPORT_FILLS[mode] ?? null;
-
       const files = [];
       for (let i = 0; i < totalFrames; i++) {
         state.currentTime = i / fps;
@@ -2106,8 +1589,7 @@
 
         const blob = await new Promise(resolve => els.canvas.toBlob(resolve, 'image/png'));
         const data = new Uint8Array(await blob.arrayBuffer());
-        const name = `frame_${String(i).padStart(5, '0')}.png`;
-        files.push({ name, data });
+        files.push({ name: `frame_${String(i).padStart(5, '0')}.png`, data });
 
         if (i % 4 === 0 || i === totalFrames - 1) {
           els.recText.textContent = tr('recPng')(i + 1, totalFrames);
@@ -2117,15 +1599,13 @@
 
       state.currentTime = state.duration;
       updateTimelineUI();
-
       els.recText.textContent = tr('recZip');
       await new Promise(resolve => setTimeout(resolve, 16));
-      const zipBlob = buildZipBlob(files);
       const suffix = mode === 'checker' ? 'alpha' : mode;
-      downloadBlob(zipBlob, `${scene.meta.id}_${suffix}_60fps_png.zip`);
+      Exp.downloadBlob(Exp.buildZipBlob(files), `${scene.meta.id}_${suffix}_60fps_png.zip`);
     } catch (err) {
       console.error(err);
-      alert(tr('errExportFail') + (err && err.message ? err.message : err));
+      showToast(tr('errExportFail') + (err && err.message ? err.message : err), true);
     } finally {
       state.exportBgFill = null;
       state.isExporting = false;
@@ -2139,7 +1619,7 @@
   }
 
   // =========================================================================
-  // 6. Wire Events & Manifest Boot
+  // 7. Wire Events & Manifest Boot
   // =========================================================================
   function bindEvents() {
     els.langSwitch.addEventListener('click', e => {
@@ -2276,15 +1756,13 @@
     });
 
     els.btnExportPresets.addEventListener('click', () => {
-      const all = loadAllPresets();
       const payload = {
         studio: 'SnoAkari Canvas Motion Studio',
         version: 1,
         exportedAt: new Date().toISOString(),
-        presets: all
+        presets: loadAllPresets()
       };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-      downloadBlob(blob, 'snoakari_presets.json');
+      Exp.downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }), 'snoakari_presets.json');
     });
 
     els.btnImportPresets.addEventListener('click', () => {
@@ -2317,17 +1795,12 @@
             addedForScene++;
           }
           all[sceneId] = cur;
-          if (addedForScene > 0 && !installedIds.has(sceneId)) {
-            missingIds.push(sceneId);
-          }
+          if (addedForScene > 0 && !installedIds.has(sceneId)) missingIds.push(sceneId);
         }
         saveAllPresets(all);
         renderPresetDropdown(getActiveScene());
-        if (missingIds.length > 0) {
-          showToast(tr('presetImportMissing')(importedCount, missingIds.join(', ')));
-        } else {
-          showToast(tr('presetImportOk')(importedCount));
-        }
+        if (missingIds.length > 0) showToast(tr('presetImportMissing')(importedCount, missingIds.join(', ')));
+        else showToast(tr('presetImportOk')(importedCount));
       } catch (_) {
         showToast(tr('presetImportErr'), true);
       }
@@ -2363,9 +1836,7 @@
       saveGlobalPrefs();
     });
 
-    if (els.codecSelect) {
-      els.codecSelect.addEventListener('change', saveGlobalPrefs);
-    }
+    if (els.codecSelect) els.codecSelect.addEventListener('change', saveGlobalPrefs);
 
     els.btnExportVideo.addEventListener('click', () => exportWebm());
     els.btnExportPngSeq.addEventListener('click', () => exportPngSequence());
@@ -2419,6 +1890,10 @@
   }
 
   window.CanvasMotionStudio = {
+    registerAsset(key, dataUrl) {
+      Lib.registerAsset(key, dataUrl);
+    },
+
     register(spec) {
       if (!spec || !spec.meta || !spec.meta.id || typeof spec.render !== 'function') {
         console.warn('[CanvasMotionStudio] Invalid scene spec ignored:', spec);

@@ -1269,6 +1269,64 @@ select.is-enhanced {
   margin-top: 4px;
 }
 
+/* Media & Font Inspector Controls */
+.media-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+}
+
+.media-thumb {
+  width: 34px;
+  height: 34px;
+  border-radius: 4px;
+  object-fit: contain;
+  background: #1b1d24;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.media-thumb.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.media-info {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.media-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.font-control {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.font-custom-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 @media (max-width: 1080px) {
   body { overflow: auto; }
   .studio-layout {
