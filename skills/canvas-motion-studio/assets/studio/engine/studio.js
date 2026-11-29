@@ -1331,7 +1331,10 @@
       prng,
       fitFontSize,
       wrapText,
-      getImage: Lib.getImage
+      getImage: Lib.getImage,
+      hexToRgb01: Lib.hexToRgb01,
+      createWebGLLayer: Lib.createWebGLLayer,
+      createShaderLayer: Lib.createShaderLayer
     };
 
     ctx.save();

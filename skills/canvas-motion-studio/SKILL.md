@@ -58,7 +58,7 @@ Determine the target local workspace directory where the user manages their moti
 
 ## Step 3: Implement & Register the Scene Module
 
-Read [scene-contract.md](./references/scene-contract.md) before writing code.
+Read [scene-contract.md](./references/scene-contract.md) before writing code. **On-demand GPU/3D reference**: only read [webgl-shader-guide.md](./references/webgl-shader-guide.md) when the scene genuinely calls for procedural 3D lighting/materials, GLSL shader effects, or high-density GPU particles (skip it for standard 2D scenes to save context).
 
 1. Create `<target-dir>/scenes/<scene-id>.js` calling `CanvasMotionStudio.register({ meta, schema, render, scheduleAudio? })`.
 2. Let the Studio host generate all UI controls automatically from `schema` (including `image`, `audio`, and `font` controls)—do **not** build custom HTML/CSS form controls inside a scene module.

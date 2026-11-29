@@ -78,6 +78,10 @@ Passed as the 5th argument to `render(ctx, t, duration, params, lib)`:
   - `lib.wrapText(ctx, text, maxWidth)` — CJK & Latin friendly line wrapper using current `ctx.font`.
 - **Image Assets (`file://`-Safe)**:
   - `lib.getImage(srcOrKey)` — resolves a DataURL (from a `type: 'image'` field) or a registered asset key (from `CanvasMotionStudio.registerAsset(key, dataUrl)`) and returns a cached, ready `HTMLImageElement` (or `null` while loading / empty). Never taints `<canvas>`.
+- **Offscreen WebGL / Procedural 3D & Shader Helpers** (optional; see [webgl-shader-guide.md](./webgl-shader-guide.md) when needed):
+  - `lib.createShaderLayer(fragmentSrc, opts?)` — zero-dependency cached fullscreen GLSL shader layer (`renderTo(ctx, { width, height, t, duration, uniforms })`), auto-converting `#rrggbb` strings to `vec3` and preserving transparent alpha for export.
+  - `lib.createWebGLLayer(opts?)` — raw offscreen WebGL2/WebGL1 layer (`{ canvas, gl, isWebGL2, resize, drawTo, dispose }`) with `preserveDrawingBuffer: true` for custom 3D meshes or GPU particles.
+  - `lib.hexToRgb01(hex)` — converts `#rgb` / `#rrggbb` to normalized `[r, g, b]` in `0..1`.
 - **Dimensions & Responsive Helpers** (Studio supports switching 16:9, 4K, 9:16, 4:3, 3:4, 21:9, 1:1, and custom `W × H` live):
   - `lib.width`, `lib.height` — active canvas dimensions.
   - `lib.aspect` — `lib.width / lib.height`.
@@ -86,18 +90,26 @@ Passed as the 5th argument to `render(ctx, t, duration, params, lib)`:
 
 ---
 
-## 3. Host Audio Primitives (`sfx`)
+## 3. Host Audio Primitives (`sfx`) & Creative Web Audio Freedom
 
 Passed as the 6th argument to `scheduleAudio(audioCtx, dest, startTime, duration, params, sfx)`:
 
+> **Creative Audio Rule (Do NOT Limit Yourself to `sfx.*`)**:
+> The helpers below are **optional minimal shortcuts**, not a closed sound palette. Do **not** fall back to the same repetitive `whoosh + tick + sine chord` recipe for every scene! You have the full Web Audio API via `audioCtx` — design bespoke sound palettes that match each scene's visual aesthetic:
+> - **Cinematic / Impact**: pitched sub-bass drops (`80Hz → 28Hz`), layered noise hits, resonant lowpass filter sweeps, algorithmic convolution/delay tails (`DelayNode` feedback or synthetic impulse `ConvolverNode`).
+> - **Tactile / Mechanical / Editorial**: short filtered noise bursts (paper/ink/shutter foley), woody marimba/kalimba plucks (fast-decay harmonics), typewriter/relay clicks with slight pitch/timing jitter via `lib.prng`.
+> - **Cyber / Retro / Arcade**: FM synthesis (modulator oscillator → carrier frequency), `WaveShaperNode` saturation/bit-crush curves, crisp square/sawtooth arpeggios, chiptune pitch slides.
+> - **Organic / Ambient / Musical**: detuned dual-oscillator pads, stereo panning (`StereoPannerNode`), rhythmic percussion loops synced to visual beats, harmonic bell/glass overtones.
+
+Optional convenience helpers on `sfx`:
 - `sfx.createNoise(ctx, dur, color = 'pink')` — deterministic `'white'` or `'pink'` `AudioBuffer`.
-- `sfx.tone(ctx, dest, { freq, endFreq, start, dur, type = 'sine', gain = 0.14, attack = 0.012, lpFreq })` — clean enveloped oscillator.
-- `sfx.whoosh(ctx, dest, { start, dur = 0.45, fromFreq = 260, toFreq = 1400, gain = 0.14, q = 1.6, color = 'pink' })` — filtered noise sweep.
-- `sfx.tick(ctx, dest, { start, freq = 640, gain = 0.07, dur = 0.035 })` — crisp short click/tick.
-- `sfx.chord(ctx, dest, freqs, start, dur, { gain = 0.1, stagger = 0.04, type = 'sine', lpFreq = 2200 })` — warm staggered multi-note chord.
+- `sfx.tone(ctx, dest, { freq, endFreq, start, dur, type = 'sine', gain = 0.14, attack = 0.012, lpFreq })` — simple enveloped oscillator.
+- `sfx.whoosh(ctx, dest, { start, dur = 0.45, fromFreq = 260, toFreq = 1400, gain = 0.14, q = 1.6, color = 'pink' })` — simple filtered noise sweep.
+- `sfx.tick(ctx, dest, { start, freq = 640, gain = 0.07, dur = 0.035 })` — simple short click/tick.
+- `sfx.chord(ctx, dest, freqs, start, dur, { gain = 0.1, stagger = 0.04, type = 'sine', lpFreq = 2200 })` — simple staggered multi-note chord.
 - `sfx.playAudioData(ctx, dest, srcOrKey, { start = 0, offset = 0, dur = null, gain = 1.0 })` — plays a pre-decoded DataURL audio clip (from a `type: 'audio'` schema field or `CanvasMotionStudio.registerAsset(key, dataUrl)`). Note: if a scene uses registered audio keys not bound to a `type: 'audio'` schema field, list those keys in `meta.audioAssets: ['my-sfx']` so the host pre-decodes them before live playback and offline export.
 
-> **Audio Rule**: Always schedule all audio relative to `startTime` (never `0` or `Date.now()`), and avoid referencing global `AudioContext` so `OfflineAudioContext` WAV rendering works identically to live playback.
+> **Technical Audio Rule**: Always schedule all audio relative to `startTime` (never `0` or `Date.now()`), connect final output into `dest`, and never reference global `AudioContext` so `OfflineAudioContext` WAV/WebM rendering works identically to live playback.
 
 ---
 
