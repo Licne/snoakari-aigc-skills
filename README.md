@@ -23,7 +23,7 @@
 
 | Skill 名称 | 定位 | 适用范围与运行环境 | 使用说明 | AI 指令 | 简介 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `canvas-motion-studio` | 通用工作台 | 纯静态浏览器运行（Chrome / Edge 双击即可，零构建；支持 `16:9` / `9:16` / 自定义分辨率） | [使用说明](./docs/skills/canvas-motion-studio.md) | [SKILL.md](./skills/canvas-motion-studio/SKILL.md) | 风格中立的本地 HTML5 Canvas + Web Audio 动效与透明视频素材工作台（中英双语 WebUI、透明 VP9 WebM / 绿幕 / 独立 WAV / OBS 导出） |
+| `canvas-motion-studio` | 通用工作台 | 纯静态浏览器运行（Chrome / Edge 双击即可，零构建；支持 `16:9` / `9:16` / 4K / 自定义分辨率） | [使用说明](./docs/skills/canvas-motion-studio.md) | [SKILL.md](./skills/canvas-motion-studio/SKILL.md) | 风格中立的本地 Canvas 2D / 离屏 WebGL Shader + Web Audio 动效与透明视频工作台（中英双语 WebUI、图片/音频/自定义字体控件、预览降采样与进度条音频续播、离线 60fps 透明 WebM / PNG 序列帧 / WAV / OBS 导出） |
 
 > 每个 Skill 的人类阅读说明统一放在仓库根目录的 `docs/skills/` 下（`skills/` 目录保持纯净，严格遵循 `agentskills.io` / OpenAI / Anthropic 规范，不放 `README.md`）。点击上方 **使用说明** 即可查看对话示例与快速上手指南。
 

@@ -2,7 +2,7 @@
   "name": "snoakari-aigc-skills",
   "displayName": "Snoakari AIGC Skills",
   "description": "Modular AIGC prompting and workflow skill library covering OpenAI gpt-image-2.x (base prompting specs, character wardrobe asset workflows), browser-based Canvas motion graphics studio, and future multi-modal generative workflows.",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "author": {
     "name": "Licne",
     "url": "https://github.com/Licne"
