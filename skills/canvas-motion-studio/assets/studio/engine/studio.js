@@ -22,6 +22,8 @@
       bgLight: 'Light',
       bgGreen: 'Green',
       bgBlue: 'Blue',
+      previewLabel: 'Preview',
+      qualAuto: 'Auto',
       shortcutHint: 'Space: Replay · Esc: Exit Clean View',
       replay: '▶ Replay',
       pause: '⏸ Pause',
@@ -102,6 +104,8 @@
       bgLight: '浅色',
       bgGreen: '绿幕',
       bgBlue: '蓝幕',
+      previewLabel: '预览',
+      qualAuto: '自动',
       shortcutHint: 'Space 重播 · Esc 退出纯净模式',
       replay: '▶ 重播',
       pause: '⏸ 暂停',
@@ -226,6 +230,9 @@
     resPresetId: 'default',
     customW: 1920,
     customH: 1080,
+    logicalW: 1920,
+    logicalH: 1080,
+    previewQuality: 'auto',
     duration: 5.0,
     loop: false,
     playing: true,
@@ -239,8 +246,20 @@
 
   let liveAudioCtx = null;
   let activeMasterGain = null;
+  let activeAudioSource = null;
+  let audioPlayToken = 0;
+  let audioBufferCache = { key: '', buffer: null, promise: null };
 
   function stopLiveAudio() {
+    audioPlayToken++;
+    if (activeAudioSource) {
+      try {
+        activeAudioSource.onended = null;
+        activeAudioSource.stop();
+        activeAudioSource.disconnect();
+      } catch (_) {}
+      activeAudioSource = null;
+    }
     if (activeMasterGain) {
       try {
         activeMasterGain.gain.cancelScheduledValues(0);
@@ -249,6 +268,23 @@
       } catch (_) {}
       activeMasterGain = null;
     }
+  }
+
+  function invalidateAudioCache() {
+    audioBufferCache = { key: '', buffer: null, promise: null };
+  }
+
+  function computeAudioCacheKey(scene) {
+    if (!scene) return '';
+    const compactParams = {};
+    for (const [k, v] of Object.entries(state.params || {})) {
+      if (typeof v === 'string' && v.length > 160) {
+        compactParams[k] = `${v.slice(0, 64)}#${v.length}#${v.slice(-32)}`;
+      } else {
+        compactParams[k] = v;
+      }
+    }
+    return `${scene.meta.id}|${state.duration.toFixed(2)}|${JSON.stringify(compactParams)}`;
   }
 
   function collectAudioDataSources(scene) {
@@ -263,30 +299,92 @@
     return out;
   }
 
-  async function playSceneAudioFromZero(scene) {
+  async function ensureRenderedAudioBuffer(scene) {
+    if (!scene || typeof scene.scheduleAudio !== 'function') return null;
+    const key = computeAudioCacheKey(scene);
+    if (audioBufferCache.key === key) {
+      if (audioBufferCache.buffer) return audioBufferCache.buffer;
+      if (audioBufferCache.promise) return audioBufferCache.promise;
+    }
+
+    const promise = Exp.renderAudioOffline({
+      scene,
+      duration: state.duration,
+      params: { ...state.params },
+      volume: 1.0,
+      audioDataSources: collectAudioDataSources(scene)
+    })
+      .then(buf => {
+        if (audioBufferCache.key === key) {
+          audioBufferCache.buffer = buf;
+          audioBufferCache.promise = null;
+        }
+        return buf;
+      })
+      .catch(err => {
+        console.warn('[CanvasMotionStudio] Offline audio pre-render fallback:', err);
+        if (audioBufferCache.key === key) audioBufferCache.promise = null;
+        return null;
+      });
+
+    audioBufferCache = { key, buffer: null, promise };
+    return promise;
+  }
+
+  async function playSceneAudioFrom(scene, offsetSec = 0) {
     stopLiveAudio();
     if (!scene || typeof scene.scheduleAudio !== 'function') return;
     if (!state.sfxEnabled || state.sfxVolume <= 0) return;
+    const clampedOffset = clamp(Number.isFinite(offsetSec) ? offsetSec : 0, 0, Math.max(0, state.duration));
+    if (clampedOffset >= state.duration - 0.02) return;
 
+    const token = audioPlayToken;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!liveAudioCtx) liveAudioCtx = new AC();
-    if (liveAudioCtx.state === 'suspended') await liveAudioCtx.resume();
-
-    const sources = collectAudioDataSources(scene);
-    if (sources.length) {
-      await Lib.predecodeAudioForContext(liveAudioCtx, sources);
+    if (liveAudioCtx.state === 'suspended') {
+      try { await liveAudioCtx.resume(); } catch (_) {}
     }
+    if (token !== audioPlayToken || !state.playing) return;
+
+    const rendered = await ensureRenderedAudioBuffer(scene);
+    if (token !== audioPlayToken || !state.playing) return;
 
     const master = liveAudioCtx.createGain();
     master.gain.setValueAtTime(state.sfxVolume, liveAudioCtx.currentTime);
     master.connect(liveAudioCtx.destination);
     activeMasterGain = master;
 
+    if (rendered && rendered.duration > 0) {
+      // Compensate for any ms elapsed while pre-rendering/resuming
+      const liveOffset = clamp(state.currentTime, 0, Math.max(0, rendered.duration - 0.01));
+      if (liveOffset >= rendered.duration - 0.015) return;
+      const src = liveAudioCtx.createBufferSource();
+      src.buffer = rendered;
+      src.connect(master);
+      src.onended = () => {
+        if (activeAudioSource === src) activeAudioSource = null;
+      };
+      activeAudioSource = src;
+      src.start(0, liveOffset);
+      return;
+    }
+
+    // Fallback: live scheduling from t = 0 if OfflineAudioContext failed
+    if (clampedOffset > 0.05) return;
+    const sources = collectAudioDataSources(scene);
+    if (sources.length) {
+      await Lib.predecodeAudioForContext(liveAudioCtx, sources);
+    }
+    if (token !== audioPlayToken || !state.playing) return;
     try {
       scene.scheduleAudio(liveAudioCtx, master, liveAudioCtx.currentTime + 0.01, state.duration, { ...state.params }, sfxLib);
     } catch (err) {
       console.error('[CanvasMotionStudio] scheduleAudio error:', err);
     }
+  }
+
+  function playSceneAudioFromZero(scene) {
+    return playSceneAudioFrom(scene, 0);
   }
 
   function getActiveScene() {
@@ -341,6 +439,7 @@
           resPresetId: state.resPresetId,
           customW: state.customW,
           customH: state.customH,
+          previewQuality: state.previewQuality,
           sfxEnabled: state.sfxEnabled,
           sfxVolume: state.sfxVolume,
           codec: (els.codecSelect && els.codecSelect.value) || 'vp8',
@@ -374,7 +473,10 @@
     return { params, duration, loop };
   }
 
-  function saveParams(scene) {
+  let saveParamsTimer = null;
+  let pendingSaveScene = null;
+
+  function writeParamsNow(scene) {
     if (!scene) return;
     try {
       // Skip storing huge DataURLs (>512KB) in localStorage to avoid quota overflow
@@ -388,6 +490,30 @@
         JSON.stringify({ params: persistParams, duration: state.duration, loop: state.loop })
       );
     } catch (_) {}
+  }
+
+  function flushSaveParams() {
+    if (saveParamsTimer) {
+      clearTimeout(saveParamsTimer);
+      saveParamsTimer = null;
+    }
+    if (pendingSaveScene) {
+      const s = pendingSaveScene;
+      pendingSaveScene = null;
+      writeParamsNow(s);
+    }
+  }
+
+  function saveParams(scene) {
+    if (!scene) return;
+    pendingSaveScene = scene;
+    if (saveParamsTimer) clearTimeout(saveParamsTimer);
+    saveParamsTimer = setTimeout(() => {
+      saveParamsTimer = null;
+      const s = pendingSaveScene;
+      pendingSaveScene = null;
+      writeParamsNow(s);
+    }, 250);
   }
 
   function loadAllPresets() {
@@ -432,6 +558,7 @@
       sceneList: document.getElementById('sceneList'),
       libraryFooter: document.getElementById('libraryFooter'),
       bgSwitcher: document.getElementById('bgSwitcher'),
+      qualitySwitcher: document.getElementById('qualitySwitcher'),
       stageViewport: document.querySelector('.stage-viewport'),
       canvasWrapper: document.getElementById('canvasWrapper'),
       canvas: document.getElementById('renderCanvas'),
@@ -667,16 +794,49 @@
     syncCustomSelect(els.resPreset);
   }
 
+  function getActiveRenderScale() {
+    if (state.isExporting || document.body.classList.contains('obs-mode')) return 1;
+    if (state.previewQuality === 'full') return 1;
+    if (state.previewQuality === 'half') return 0.5;
+    // Auto mode: match displayed canvas pixel size * capped DPR (crisp visually, huge speedup for 4K/heavy scenes)
+    const dispW = els.canvasWrapper ? els.canvasWrapper.clientWidth : 0;
+    if (!dispW || !state.logicalW) return 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    return clamp((dispW * dpr) / state.logicalW, 0.35, 1);
+  }
+
+  function syncCanvasBackingSize() {
+    const scale = getActiveRenderScale();
+    const bw = Math.max(2, Math.round((state.logicalW * scale) / 2) * 2);
+    const bh = Math.max(2, Math.round((state.logicalH * scale) / 2) * 2);
+    if (els.canvas.width !== bw || els.canvas.height !== bh) {
+      els.canvas.width = bw;
+      els.canvas.height = bh;
+    }
+  }
+
+  function applyPreviewQuality(mode) {
+    state.previewQuality = ['auto', 'half', 'full'].includes(mode) ? mode : 'auto';
+    if (els.qualitySwitcher) {
+      els.qualitySwitcher.querySelectorAll('.chip').forEach(c => {
+        c.classList.toggle('active', c.dataset.quality === state.previewQuality);
+      });
+    }
+    syncCanvasBackingSize();
+    if (!state.playing) renderCurrentFrame();
+  }
+
   function fitCanvasWrapper() {
     if (document.body.classList.contains('obs-mode')) return;
     const vw = els.stageViewport.clientWidth;
     const vh = els.stageViewport.clientHeight;
     if (!vw || !vh) return;
-    const cw = els.canvas.width || 1920;
-    const ch = els.canvas.height || 1080;
+    const cw = state.logicalW || 1920;
+    const ch = state.logicalH || 1080;
     const scale = Math.min(vw / cw, vh / ch);
     els.canvasWrapper.style.width = `${Math.floor(cw * scale)}px`;
     els.canvasWrapper.style.height = `${Math.floor(ch * scale)}px`;
+    if (state.previewQuality === 'auto') syncCanvasBackingSize();
   }
 
   function applyResolution() {
@@ -711,12 +871,13 @@
       }
     }
 
-    els.canvas.width = w;
-    els.canvas.height = h;
+    state.logicalW = w;
+    state.logicalH = h;
     els.canvasWrapper.style.aspectRatio = `${w} / ${h}`;
     els.resolutionBadge.textContent = locked ? `${w} × ${h} · ${tr('resLocked')}` : `${w} × ${h} · 60fps`;
     syncCustomSelect(els.resPreset);
     fitCanvasWrapper();
+    syncCanvasBackingSize();
     if (!state.playing) renderCurrentFrame();
   }
 
@@ -1276,7 +1437,9 @@
     const scene = registry.find(o => o.meta.id === id);
     if (!scene) return;
 
+    flushSaveParams();
     stopLiveAudio();
+    invalidateAudioCache();
     state.activeId = scene.meta.id;
     const mem = loadSceneMemory(scene);
     state.params = mem.params;
@@ -1309,12 +1472,18 @@
     const scene = getActiveScene();
     if (!scene) return;
 
-    const w = els.canvas.width;
-    const h = els.canvas.height;
-    ctx.clearRect(0, 0, w, h);
+    const w = state.logicalW || els.canvas.width;
+    const h = state.logicalH || els.canvas.height;
+    const bw = els.canvas.width || w;
+    const bh = els.canvas.height || h;
+    const sx = bw / w;
+    const sy = bh / h;
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, bw, bh);
     if (state.exportBgFill) {
       ctx.fillStyle = state.exportBgFill;
-      ctx.fillRect(0, 0, w, h);
+      ctx.fillRect(0, 0, bw, bh);
     }
 
     const lib = {
@@ -1338,12 +1507,14 @@
     };
 
     ctx.save();
+    ctx.setTransform(sx, 0, 0, sy, 0, 0);
     try {
       scene.render(ctx, state.currentTime, state.duration, state.params, lib);
     } catch (err) {
       console.error('[CanvasMotionStudio] render error:', err);
     }
     ctx.restore();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
   function updateTimelineUI() {
@@ -1432,6 +1603,7 @@
     state.isExporting = true;
     state.playing = false;
     stopLiveAudio();
+    syncCanvasBackingSize();
 
     [els.btnExportVideo, els.btnExportPngSeq, els.btnExportWav].forEach(b => (b.disabled = true));
     els.recBadge.classList.add('active');
@@ -1558,6 +1730,7 @@
     } finally {
       state.exportBgFill = null;
       state.isExporting = false;
+      syncCanvasBackingSize();
       els.recBadge.classList.remove('active');
       const hasAudio = typeof scene.scheduleAudio === 'function';
       els.btnExportVideo.disabled = false;
@@ -1578,6 +1751,7 @@
     state.isExporting = true;
     state.playing = false;
     stopLiveAudio();
+    syncCanvasBackingSize();
 
     [els.btnExportVideo, els.btnExportPngSeq, els.btnExportWav].forEach(b => (b.disabled = true));
     els.recBadge.classList.add('active');
@@ -1612,6 +1786,7 @@
     } finally {
       state.exportBgFill = null;
       state.isExporting = false;
+      syncCanvasBackingSize();
       els.recBadge.classList.remove('active');
       const hasAudio = typeof scene.scheduleAudio === 'function';
       els.btnExportVideo.disabled = false;
@@ -1673,6 +1848,17 @@
       saveGlobalPrefs();
     });
 
+    if (els.qualitySwitcher) {
+      els.qualitySwitcher.addEventListener('click', e => {
+        const chip = e.target.closest('.chip');
+        if (!chip) return;
+        applyPreviewQuality(chip.dataset.quality || 'auto');
+        saveGlobalPrefs();
+      });
+    }
+
+    window.addEventListener('beforeunload', flushSaveParams);
+
     els.btnReplay.addEventListener('click', () => replay(true));
     els.btnPlayPause.addEventListener('click', () => {
       if (state.currentTime >= state.duration) {
@@ -1680,9 +1866,13 @@
         return;
       }
       state.playing = !state.playing;
-      if (!state.playing) stopLiveAudio();
       state.lastTs = performance.now();
       updatePlayPauseBtn();
+      if (!state.playing) {
+        stopLiveAudio();
+      } else {
+        playSceneAudioFrom(getActiveScene(), state.currentTime);
+      }
     });
 
     els.btnLoop.addEventListener('click', () => {
@@ -1691,6 +1881,17 @@
       saveParams(getActiveScene());
     });
 
+    let resumeAfterScrub = false;
+    let isScrubbing = false;
+    const onScrubStart = () => {
+      if (!isScrubbing) {
+        resumeAfterScrub = state.playing;
+        isScrubbing = true;
+      }
+    };
+    els.timelineSlider.addEventListener('pointerdown', onScrubStart);
+    els.timelineSlider.addEventListener('mousedown', onScrubStart);
+
     els.timelineSlider.addEventListener('input', e => {
       state.playing = false;
       stopLiveAudio();
@@ -1698,6 +1899,18 @@
       state.currentTime = parseFloat(e.target.value);
       renderCurrentFrame();
       updateTimelineUI();
+    });
+
+    els.timelineSlider.addEventListener('change', () => {
+      const shouldResume = resumeAfterScrub;
+      resumeAfterScrub = false;
+      isScrubbing = false;
+      if (shouldResume && state.currentTime < state.duration - 0.02) {
+        state.playing = true;
+        state.lastTs = performance.now();
+        updatePlayPauseBtn();
+        playSceneAudioFrom(getActiveScene(), state.currentTime);
+      }
     });
 
     els.durationInput.addEventListener('change', e => {
@@ -1829,13 +2042,22 @@
 
     els.sfxEnabled.addEventListener('change', e => {
       state.sfxEnabled = e.target.checked;
-      if (!state.sfxEnabled) stopLiveAudio();
+      if (!state.sfxEnabled) {
+        stopLiveAudio();
+      } else if (state.playing) {
+        playSceneAudioFrom(getActiveScene(), state.currentTime);
+      }
       saveGlobalPrefs();
     });
 
     els.sfxVolume.addEventListener('input', e => {
       state.sfxVolume = parseFloat(e.target.value);
       els.sfxVolReadout.textContent = `${Math.round(state.sfxVolume * 100)}%`;
+      if (activeMasterGain && liveAudioCtx) {
+        try {
+          activeMasterGain.gain.setTargetAtTime(state.sfxVolume, liveAudioCtx.currentTime, 0.015);
+        } catch (_) {}
+      }
       saveGlobalPrefs();
     });
 
@@ -1849,6 +2071,7 @@
     function toggleObs(forceOff = false) {
       const next = forceOff ? false : !document.body.classList.contains('obs-mode');
       document.body.classList.toggle('obs-mode', next);
+      syncCanvasBackingSize();
       if (next) {
         els.obsToast.classList.add('show');
         clearTimeout(toastTimer);
@@ -1914,6 +2137,7 @@
       if (prefs.resPresetId) state.resPresetId = prefs.resPresetId;
       if (typeof prefs.customW === 'number') state.customW = prefs.customW;
       if (typeof prefs.customH === 'number') state.customH = prefs.customH;
+      if (prefs.previewQuality) state.previewQuality = prefs.previewQuality;
       if (typeof prefs.sfxEnabled === 'boolean') state.sfxEnabled = prefs.sfxEnabled;
       if (typeof prefs.sfxVolume === 'number') state.sfxVolume = prefs.sfxVolume;
 
@@ -1933,6 +2157,7 @@
       window.addEventListener('resize', closeAllCustomSelects);
       applyLanguage();
       applyBgMode(state.bgMode);
+      applyPreviewQuality(state.previewQuality);
       try {
         setExportMoreOpen(localStorage.getItem('snoakari-cms:exportOpen') === '1');
       } catch (_) {

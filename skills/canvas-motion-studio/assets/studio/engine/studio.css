@@ -551,6 +551,25 @@ body.obs-mode .canvas-wrapper {
   flex-wrap: wrap;
 }
 
+.stage-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.quality-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.quality-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-right: 2px;
+}
+
 .stage-shortcut {
   font-size: 11px;
   color: var(--text-muted);

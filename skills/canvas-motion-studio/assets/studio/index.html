@@ -88,7 +88,15 @@
           <button class="chip" data-bg="green" data-i18n="bgGreen">Green</button>
           <button class="chip" data-bg="blue" data-i18n="bgBlue">Blue</button>
         </div>
-        <div class="stage-shortcut" data-i18n="shortcutHint">Space: Replay · Esc: Exit Clean View</div>
+        <div class="stage-toolbar-right">
+          <div class="quality-switcher" id="qualitySwitcher" role="group" aria-label="Preview Quality">
+            <span class="quality-label" data-i18n="previewLabel">Preview</span>
+            <button class="chip active" data-quality="auto" data-i18n="qualAuto">Auto</button>
+            <button class="chip" data-quality="half">50%</button>
+            <button class="chip" data-quality="full">100%</button>
+          </div>
+          <div class="stage-shortcut" data-i18n="shortcutHint">Space: Replay · Esc: Exit Clean View</div>
+        </div>
       </div>
 
       <div class="stage-viewport">

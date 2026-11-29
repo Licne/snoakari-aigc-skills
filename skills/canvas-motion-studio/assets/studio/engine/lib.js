@@ -37,18 +37,43 @@
     };
   }
 
+  const fitFontCache = new Map();
+  const wrapTextCache = new Map();
+  const MAX_TEXT_CACHE = 512;
+
+  function setBoundedCache(map, key, val) {
+    if (map.size >= MAX_TEXT_CACHE) {
+      const oldest = map.keys().next().value;
+      map.delete(oldest);
+    }
+    map.set(key, val);
+  }
+
   function fitFontSize(ctx, text, maxWidth, maxSize, minSize, fontSpecFn) {
+    const str = String(text || '');
+    const key = `${str}|${Math.round(maxWidth)}|${maxSize}|${minSize}|${fontSpecFn(maxSize)}`;
+    const cached = fitFontCache.get(key);
+    if (cached !== undefined) {
+      ctx.font = fontSpecFn(cached);
+      return cached;
+    }
     let size = maxSize;
     ctx.font = fontSpecFn(size);
-    while (ctx.measureText(text).width > maxWidth && size > minSize) {
+    while (ctx.measureText(str).width > maxWidth && size > minSize) {
       size = Math.max(minSize, size - 2);
       ctx.font = fontSpecFn(size);
     }
+    setBoundedCache(fitFontCache, key, size);
     return size;
   }
 
   function wrapText(ctx, text, maxWidth) {
-    const paragraphs = String(text || '').split('\n');
+    const str = String(text || '');
+    const key = `${ctx.font}|${Math.round(maxWidth)}|${str}`;
+    const cached = wrapTextCache.get(key);
+    if (cached !== undefined) return cached.slice();
+
+    const paragraphs = str.split('\n');
     const lines = [];
     for (const para of paragraphs) {
       if (!para) {
@@ -67,7 +92,8 @@
       }
       if (current) lines.push(current);
     }
-    return lines;
+    setBoundedCache(wrapTextCache, key, lines);
+    return lines.slice();
   }
 
   // =========================================================================
@@ -457,9 +483,18 @@ void main() {
     function renderTo(ctx, frame) {
       if (!ok || !gl || !program) return false;
       const f = frame || {};
-      const w = f.width || (ctx && ctx.canvas ? ctx.canvas.width : base.canvas.width);
-      const h = f.height || (ctx && ctx.canvas ? ctx.canvas.height : base.canvas.height);
-      base.resize(w, h);
+      const logicalW = f.width || (ctx && ctx.canvas ? ctx.canvas.width : base.canvas.width);
+      const logicalH = f.height || (ctx && ctx.canvas ? ctx.canvas.height : base.canvas.height);
+      // Automatically adapt offscreen WebGL backing resolution to preview scale while keeping logical coordinates intact
+      let scale = 1;
+      if (ctx && typeof ctx.getTransform === 'function') {
+        const m = ctx.getTransform();
+        const s = Math.hypot(m.a, m.b);
+        if (s > 0.15 && s < 0.999) scale = s;
+      }
+      const physW = Math.max(2, Math.round(logicalW * scale));
+      const physH = Math.max(2, Math.round(logicalH * scale));
+      base.resize(physW, physH);
 
       const cc = f.clearColor || [0, 0, 0, 0];
       gl.clearColor(cc[0], cc[1], cc[2], cc[3]);
@@ -468,7 +503,7 @@ void main() {
 
       applyUniform('u_time', typeof f.t === 'number' ? f.t : 0);
       applyUniform('u_duration', typeof f.duration === 'number' ? f.duration : 1);
-      applyUniform('u_resolution', [base.canvas.width, base.canvas.height]);
+      applyUniform('u_resolution', [physW, physH]);
 
       if (f.uniforms) {
         const keys = Object.keys(f.uniforms);
@@ -492,7 +527,9 @@ void main() {
       if (vao) gl.bindVertexArray(null);
 
       if (ctx) {
-        base.drawTo(ctx, f.dx || 0, f.dy || 0, f.dw, f.dh);
+        const dw = typeof f.dw === 'number' ? f.dw : logicalW;
+        const dh = typeof f.dh === 'number' ? f.dh : logicalH;
+        base.drawTo(ctx, f.dx || 0, f.dy || 0, dw, dh);
       }
       return true;
     }
