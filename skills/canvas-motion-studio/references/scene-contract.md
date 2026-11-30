@@ -60,9 +60,12 @@ Text labels in `meta` and `schema` accept either a plain string (`'Title'`) or a
 
 ---
 
-## 2. Host Canvas Helper Library (`lib`)
+## 2. Host Canvas Helper Library (`lib`) & Creative Rendering Freedom
 
 Passed as the 5th argument to `render(ctx, t, duration, params, lib)`:
+
+> **Creative Rendering Rule (Do NOT Limit Yourself to `lib.*`)**:
+> `ctx` is a **100% full, unrestricted native `CanvasRenderingContext2D`**, and `lib.createWebGLLayer()` exposes a **100% native `WebGL2RenderingContext`**. You can freely combine Canvas 2D (`clip`, `globalCompositeOperation`, `ctx.filter`, `Path2D`, offscreen canvases, custom physics/particles) with WebGL2 layers or 2D→Shader `sampler2D` post-processing filters in the same scene. `lib` helpers below are strictly optional conveniences—never let `lib` or the minimal `demo-snoakari` example narrow your visual ambition. *(For one-off short films/MVs that do not need parameter reuse, `schema: []` is fully supported.)*
 
 - **Math**:
   - `lib.clamp(v, min, max)`

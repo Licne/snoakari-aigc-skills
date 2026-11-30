@@ -21,6 +21,7 @@ Best for **raymarched 3D emblems/objects**, **fluid/aurora backdrops**, **proced
   - `number` / `boolean` → `float`
   - `[x, y]` / `[x, y, z]` / `[x, y, z, w]` → `vec2` / `vec3` / `vec4`
   - `'#rrggbb'` hex color string → normalized `vec3` (`0.0..1.0`) — pass `params.accent` directly!
+  - `HTMLImageElement` / `HTMLCanvasElement` / `OffscreenCanvas` / `ImageBitmap` → auto-uploaded & bound as `sampler2D` (`UNPACK_FLIP_Y_WEBGL = true`, `CLAMP_TO_EDGE`, `LINEAR`) — ideal for GPU post-processing filters (glitch, liquid glass refraction, ripple, dissolve) on 2D text/logos or user images!
 - Automatically caches compiled layers by `fragmentSrc` (up to 8 LRU entries), preventing WebGL context leaks even if called inside `render()`.
 
 ### Example: Transparent Raymarched 3D Prism + Crisp 2D Title Overlay

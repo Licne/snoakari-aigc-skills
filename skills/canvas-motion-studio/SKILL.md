@@ -19,8 +19,8 @@ metadata:
 
 # Canvas Motion Studio Skill
 
-> **Purpose**: Turn user ideas into local, zero-build, browser-editable motion graphics—ranging from single transparent video overlays to full-length procedural animations—exportable directly for video editors (DaVinci Resolve, Premiere Pro, After Effects, CapCut/剪映, OBS).
-> **Core Principle**: **Infrastructure is fixed; creativity is completely unconstrained.** This skill imposes no default aesthetic style and no mandatory animation structure (scenes may be one-shot overlays, seamless loops, stinger transitions, multi-beat explainers, or long-form procedural sequences).
+> **Purpose**: Provide a fixed, zero-build local video studio host (player, timeline, preview scaling, 60fps offline WebM/PNG/WAV export) so AI agents **never waste tokens rebuilding boilerplate players/exporters** and can focus 100% on creative motion—from reusable transparent overlays to full multi-shot Canvas 2D + WebGL animated short films and MVs.
+> **Core Principle**: **Infrastructure is fixed; creativity is 100% unconstrained.** This skill imposes zero aesthetic bias, zero mandatory motion structure, and zero rendering limits—scenes have full native browser Canvas 2D, WebGL2, and Web Audio power.
 
 ---
 
@@ -28,8 +28,10 @@ metadata:
 
 Do **not** guess the user's aesthetic or pacing when details are missing. Before writing a scene module, ask concise questions covering only what is not yet specified:
 
-1. **Purpose & Editable Parameters**: What is this scene for (e.g., title card, lower-third, checklist, stinger transition, loop background, data animation, multi-scene sequence), and which fields (text, numbers, colors, toggles, presets) should be editable in the Studio inspector?
-2. **Visual Style & Exclusions**: What aesthetic direction does the user want, and what visual clichés should be explicitly **avoided**? (Consult [style-and-motion-guide.md](./references/style-and-motion-guide.md) as a neutral vocabulary menu if needed—never force a default aesthetic.)
+1. **Mode & Parameter Scope**:
+   - **Reusable Overlay / Template** (title card, lower-third, score card, checklist, badge, stinger): clarify which fields should be editable in `schema`.
+   - **One-Off Short Film / MV / Multi-Shot Animation**: default to **`schema: []`** (zero inspector boilerplate, or only 1–3 global toggles if explicitly requested) so you can focus 100% on visual craft, shot choreography, and audio sync. Prefer modular shot helper functions over a monolithic `if/else` chain, and target WebM export for long durations.
+2. **Visual Style & Exclusions**: What aesthetic direction does the user want, and what clichés should be **avoided**? *(Only read [style-and-motion-guide.md](./references/style-and-motion-guide.md) if the user is unsure and asks for style/structure ideas—skip it whenever the user already has a clear vision.)*
 3. **Framing & Backdrop**: Aspect ratio (`16:9` default, `9:16` vertical, or custom), composition placement, and whether the scene uses a transparent background, translucent card/plate, or full-frame opaque canvas.
 4. **Motion Structure & Duration**: What pacing fits the scene—one-shot reveal, seamless loop, stinger wipe, multi-beat sequence, or long-form narrative—and target duration (`duration`, optional `defaultLoop`)?
 5. **Audio & NLE Target**: Whether to include procedural Web Audio SFX/music cues (and tonal character), plus any target editor notes (alpha WebM vs. green screen).

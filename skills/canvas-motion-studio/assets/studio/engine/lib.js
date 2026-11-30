@@ -394,6 +394,7 @@
     let vbo = null;
     let ok = false;
     const uniformLocs = new Map();
+    const textureCache = new Map();
 
     if (gl && src) {
       const vertSrc = isGLSL3
@@ -463,6 +464,25 @@ void main() {
       return uniformLocs.get(name);
     }
 
+    function isTextureSource(val) {
+      if (!val || typeof val !== 'object') return false;
+      if (typeof HTMLImageElement !== 'undefined' && val instanceof HTMLImageElement) {
+        return val.complete && val.naturalWidth > 0;
+      }
+      if (typeof HTMLCanvasElement !== 'undefined' && val instanceof HTMLCanvasElement) {
+        return val.width > 0 && val.height > 0;
+      }
+      if (typeof OffscreenCanvas !== 'undefined' && val instanceof OffscreenCanvas) {
+        return val.width > 0 && val.height > 0;
+      }
+      if (typeof ImageBitmap !== 'undefined' && val instanceof ImageBitmap) {
+        return val.width > 0 && val.height > 0;
+      }
+      return false;
+    }
+
+    let nextTexUnit = 0;
+
     function applyUniform(name, val) {
       const loc = getUniformLoc(name);
       if (!loc) return;
@@ -477,11 +497,28 @@ void main() {
         if (val.length === 2) gl.uniform2f(loc, val[0], val[1]);
         else if (val.length === 3) gl.uniform3f(loc, val[0], val[1], val[2]);
         else if (val.length === 4) gl.uniform4f(loc, val[0], val[1], val[2], val[3]);
+      } else if (isTextureSource(val)) {
+        const unit = nextTexUnit++;
+        let tex = textureCache.get(name);
+        if (!tex) {
+          tex = gl.createTexture();
+          textureCache.set(name, tex);
+        }
+        gl.activeTexture(gl.TEXTURE0 + unit);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, val);
+        gl.uniform1i(loc, unit);
       }
     }
 
     function renderTo(ctx, frame) {
       if (!ok || !gl || !program) return false;
+      nextTexUnit = 0;
       const f = frame || {};
       const logicalW = f.width || (ctx && ctx.canvas ? ctx.canvas.width : base.canvas.width);
       const logicalH = f.height || (ctx && ctx.canvas ? ctx.canvas.height : base.canvas.height);
@@ -542,6 +579,12 @@ void main() {
       resize: base.resize,
       drawTo: base.drawTo,
       dispose() {
+        if (gl) {
+          for (const tex of textureCache.values()) {
+            try { gl.deleteTexture(tex); } catch (_) {}
+          }
+          textureCache.clear();
+        }
         if (cacheKey) shaderLayerCache.delete(cacheKey);
         base.dispose();
       }
