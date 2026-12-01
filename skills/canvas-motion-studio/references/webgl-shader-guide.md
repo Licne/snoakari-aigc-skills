@@ -1,9 +1,6 @@
 # Offscreen WebGL2 & Shader Guide (On-Demand)
 
-Load this guide **only** when a scene uses GPU rendering—procedural 3D (raymarching / SDF / meshes), GLSL transitions, 2D→Shader post-processing filters (bloom, glitch, refraction, scanlines), or high-density GPU particles.
-
-> **Why Offscreen WebGL → `ctx.drawImage()`?**
-> The Studio host's main `<canvas>` stays Canvas 2D so 60fps offline Alpha WebM / PNG export, preview scaling, and crisp 2D text compositing work identically for every scene—with zero external libraries and 100% `file://` compatibility.
+Load this guide **only** when a scene uses GPU rendering—procedural 3D (raymarching / SDF / meshes), GLSL transitions, 2D→Shader post-processing filters (bloom, glitch, refraction, scanlines), or high-density GPU particles. The host `<canvas>` is 2D-only; always render WebGL offscreen and composite onto `ctx`.
 
 ---
 

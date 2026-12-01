@@ -1,9 +1,6 @@
 # Scene Module Contract & Studio API Reference
 
-Every scene lives in its own self-contained folder `<workspace>/scenes/<id>/scene.js` (with optional scene-specific assets in `<workspace>/scenes/<id>/assets/`) as a plain browser script (IIFE) that registers itself with the Studio host via `window.CanvasMotionStudio.register(spec)`.
-
-> **Why classic `<script>` + IIFE instead of ES Modules?**
-> Video creators frequently double-click `index.html` directly over `file://`. Classic `<script>` tags loaded sequentially from `engine/manifest.js` work with zero CORS restrictions and zero build steps.
+Every scene lives in `<workspace>/scenes/<id>/scene.js` (optional assets in `<workspace>/scenes/<id>/assets/`) as a plain browser IIFE (no ES modules, for `file://` compatibility) registering via `window.CanvasMotionStudio.register(spec)`.
 
 ---
 
