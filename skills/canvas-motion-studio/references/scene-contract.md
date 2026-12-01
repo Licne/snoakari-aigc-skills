@@ -61,8 +61,7 @@ Text labels in `meta` and `schema` accept either a plain string (`'Title'`) or a
 
 Passed as the 5th argument to `render(ctx, t, duration, params, lib)`:
 
-> **Creative Rendering Rule (Do NOT Limit Yourself to `lib.*`)**:
-> `ctx` is a **100% full, unrestricted native `CanvasRenderingContext2D`**, and `lib.createWebGLLayer()` exposes a **100% native `WebGL2RenderingContext`**. You can freely combine Canvas 2D (`clip`, `globalCompositeOperation`, `ctx.filter`, `Path2D`, offscreen canvases, custom physics/particles) with WebGL2 layers or 2D→Shader `sampler2D` post-processing filters in the same scene. `lib` helpers below are strictly optional conveniences—never let `lib` or the minimal `demo-snoakari` example narrow your visual ambition. *(For one-off short films/MVs that do not need parameter reuse, `schema: []` is fully supported.)*
+> **Creative Rendering Rule**: `ctx` is an unrestricted native `CanvasRenderingContext2D` and `lib.createWebGLLayer()` exposes a native `WebGL2RenderingContext`. Freely combine Canvas 2D, WebGL2 layers, and 2D→Shader `sampler2D` post-processing in the same scene—`lib.*` helpers below are strictly optional, so never let `lib.*` or the minimal `demo-snoakari` example limit your design.
 
 - **Math**:
   - `lib.clamp(v, min, max)`
@@ -94,12 +93,7 @@ Passed as the 5th argument to `render(ctx, t, duration, params, lib)`:
 
 Passed as the 6th argument to `scheduleAudio(audioCtx, dest, startTime, duration, params, sfx)`:
 
-> **Creative Audio Rule (Do NOT Limit Yourself to `sfx.*`)**:
-> The helpers below are **optional minimal shortcuts**, not a closed sound palette. Do **not** fall back to the same repetitive `whoosh + tick + sine chord` recipe for every scene! You have the full Web Audio API via `audioCtx` — design bespoke sound palettes that match each scene's visual aesthetic:
-> - **Cinematic / Impact**: pitched sub-bass drops (`80Hz → 28Hz`), layered noise hits, resonant lowpass filter sweeps, algorithmic convolution/delay tails (`DelayNode` feedback or synthetic impulse `ConvolverNode`).
-> - **Tactile / Mechanical / Editorial**: short filtered noise bursts (paper/ink/shutter foley), woody marimba/kalimba plucks (fast-decay harmonics), typewriter/relay clicks with slight pitch/timing jitter via `lib.prng`.
-> - **Cyber / Retro / Arcade**: FM synthesis (modulator oscillator → carrier frequency), `WaveShaperNode` saturation/bit-crush curves, crisp square/sawtooth arpeggios, chiptune pitch slides.
-> - **Organic / Ambient / Musical**: detuned dual-oscillator pads, stereo panning (`StereoPannerNode`), rhythmic percussion loops synced to visual beats, harmonic bell/glass overtones.
+> **Creative Audio Rule**: `sfx.*` helpers below are strictly optional shortcuts—do **not** fall back to the same repetitive `whoosh + tick + sine chord` recipe. You have the full native Web Audio API via `audioCtx` (FM synthesis, filters, envelopes, `WaveShaperNode`, `DelayNode`/`ConvolverNode`, stereo panning, filtered-noise foley, rhythmic percussion) to design bespoke audio for each scene.
 
 Optional convenience helpers on `sfx`:
 - `sfx.createNoise(ctx, dur, color = 'pink')` — deterministic `'white'` or `'pink'` `AudioBuffer`.
@@ -113,37 +107,23 @@ Optional convenience helpers on `sfx`:
 
 ---
 
-## 4. Self-Contained Scene Folders, Assets & Auto-Manifest (`file://`-Safe)
-
-Organize every scene in its own self-contained folder so deleting or sharing a scene is a single-folder operation:
+## 4. Scene Folder Layout, Assets & Auto-Manifest (`file://`-Safe)
 
 ```text
 scenes/
   <scene-id>/
     scene.js
-    assets/           # Optional: only when bundling local images or audio
+    assets/           # Optional: bundled local images or audio
       brand-logo.js
       boom-sfx.js
 ```
 
-When the user hands you a local image (`logo.png`) or audio file (`boom.wav` / `bgm.mp3`), **never** print Base64 to stdout or write it manually with `write_file`. Run the built-in zero-dependency CLI helper to convert directly from disk to disk in milliseconds:
+Use the bundled zero-dependency CLI scripts (never print/write Base64 manually and never edit `engine/manifest.js` manually):
 
 ```bash
-node "<skill-dir>/scripts/bundle-asset.js" "<input-file>" "brand-logo" "<target-dir>/scenes/<scene-id>/assets/brand-logo.js"
-```
+# 1. Convert local image/audio -> file://-safe registerAsset() wrapper
+node "<skill-dir>/scripts/bundle-asset.js" "<input-file>" "<asset-key>" "<target-dir>/scenes/<scene-id>/assets/<asset-key>.js"
 
-Then regenerate `<target-dir>/engine/manifest.js` automatically (do **not** manually read or edit `manifest.js`):
-
-```bash
+# 2. Auto-scan scenes/ and regenerate engine/manifest.js (assets ordered before scene.js)
 node "<skill-dir>/scripts/sync-manifest.js" "<target-dir>"
-```
-
-`sync-manifest.js` automatically orders each scene's `assets/*.js` before its `scene.js` and keeps legacy flat `scenes/*.js` files working seamlessly:
-
-```js
-window.CANVAS_MOTION_MANIFEST = [
-  "scenes/demo-snoakari/scene.js",
-  "scenes/my-scene/assets/brand-logo.js",
-  "scenes/my-scene/scene.js"
-];
 ```
