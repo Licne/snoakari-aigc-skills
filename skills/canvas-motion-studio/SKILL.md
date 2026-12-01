@@ -1,15 +1,11 @@
 ---
 name: canvas-motion-studio
 description: >-
-  General-purpose workflow and zero-build static WebUI studio for creating,
-  managing, and exporting procedural HTML5 Canvas 2D, optional offscreen WebGL
-  shaders, and Web Audio motion graphics and transparent video assets (offline
-  60fps VP8/VP9 Alpha WebM, green-screen WebM, 60fps PNG sequence ZIP,
-  standalone WAV audio, and OBS Browser Source) with customizable text, image,
-  audio, and font controls. Use whenever the user wants to generate customizable
-  video overlays (titles, lower-thirds, callouts, score cards, checklists,
-  badges, watermarks), transitions/stingers, seamless loops, or longer
-  procedural motion animations and manage them in a local browser studio.
+  Zero-build local WebUI studio for creating, managing, and exporting HTML5
+  Canvas 2D, WebGL2/GLSL, and Web Audio motion graphics—from reusable
+  transparent overlays (titles, lower-thirds, transitions, loops, OBS) to
+  multi-shot animated short films and MVs, with customizable inspector controls
+  and offline transparent video/audio export.
 license: MIT
 metadata:
   author: Licne
