@@ -28,19 +28,7 @@ Do **not** force every scene into a fixed Intro → Hold → Outro template. Cho
    - Frame at `t = 0` matches `t = duration` seamlessly (use periodic functions or modulo wrapping).
 3. **Stinger / Full-Frame Transition** (1–2s wipe, ink splash, geometric shutters):
    - Covers the entire frame at midpoint (`t ≈ duration * 0.5`) to hide a video cut, then clears back to `alpha = 0`.
-4. **Multi-Beat / Long-Form Sequence** (countdown, animated checklist, kinetic typography, explainer, data chart):
-   - Divides a longer timeline (e.g., 10s–60s) into choreographed scenes or beats driven by user inputs.
+4. **Multi-Beat / Long-Form Sequence** (multi-shot short film, lyric MV, explainer, animated checklist, data story):
+   - Divides a longer timeline into choreographed shots or beats with cohesive transitions and pacing.
 5. **Subtle Persistent Graphic** (corner watermark, live indicator):
    - Minimal or zero entry/exit; gentle ambient motion only.
-
----
-
-## 3. Video Editing & Export Notes
-
-- **Transparent WebM (VP9 Alpha)**: Supported natively by DaVinci Resolve, OBS, modern Premiere Pro, and FFmpeg.
-- **Green / Blue Screen WebM**: Best fallback for NLEs with limited WebM alpha support (e.g., CapCut / 剪映 or older Premiere builds).
-- **ProRes 4444 Conversion (Lossless Alpha `.mov`)**:
-  ```bash
-  ffmpeg -c:v libvpx-vp9 -i input.webm -c:v prores_ks -profile:v 4444 -pix_fmt yuva444p10le -c:a pcm_s16le output.mov
-  ```
-- **OBS Browser Source**: Enable Pure Fullscreen / OBS mode in the Studio header (`body` and `canvas` become 100% transparent).

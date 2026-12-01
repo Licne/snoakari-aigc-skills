@@ -82,8 +82,8 @@ Passed as the 5th argument to `render(ctx, t, duration, params, lib)`:
 - **Image Assets (`file://`-Safe)**:
   - `lib.getImage(srcOrKey)` — resolves a DataURL (from a `type: 'image'` field) or a registered asset key (from `CanvasMotionStudio.registerAsset(key, dataUrl)`) and returns a cached, ready `HTMLImageElement` (or `null` while loading / empty). Never taints `<canvas>`.
 - **Offscreen WebGL / Procedural 3D & Shader Helpers** (optional; see [webgl-shader-guide.md](./webgl-shader-guide.md) when needed):
-  - `lib.createShaderLayer(fragmentSrc, opts?)` — zero-dependency cached fullscreen GLSL shader layer (`renderTo(ctx, { width, height, t, duration, uniforms })`), auto-converting `#rrggbb` strings to `vec3` and preserving transparent alpha for export.
-  - `lib.createWebGLLayer(opts?)` — raw offscreen WebGL2/WebGL1 layer (`{ canvas, gl, isWebGL2, resize, drawTo, dispose }`) with `preserveDrawingBuffer: true` for custom 3D meshes or GPU particles.
+  - `lib.createShaderLayer(fragmentSrc, opts?)` — zero-dependency cached fullscreen GLSL shader layer (`renderTo(ctx, { width, height, t, duration, uniforms })`), auto-converting `#rrggbb` to `vec3`, `HTMLImageElement`/`HTMLCanvasElement` to `sampler2D`, and preserving transparent alpha & preview scaling.
+  - `lib.createWebGLLayer(opts?)` — raw offscreen WebGL2/WebGL1 layer (`{ canvas, gl, isWebGL2, resize, drawTo, dispose }`) with `preserveDrawingBuffer: true` for custom 3D meshes, multi-pass FBO post-processing, or GPU particles.
   - `lib.hexToRgb01(hex)` — converts `#rgb` / `#rrggbb` to normalized `[r, g, b]` in `0..1`.
 - **Dimensions & Responsive Helpers** (Studio supports switching 16:9, 4K, 9:16, 4:3, 3:4, 21:9, 1:1, and custom `W × H` live):
   - `lib.width`, `lib.height` — active canvas dimensions.
